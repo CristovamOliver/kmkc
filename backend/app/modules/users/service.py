@@ -1,0 +1,208 @@
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import ConflictException, NotFoundException, ValidationAppException
+from app.core.security import hash_password
+from app.modules.users.models import User
+from app.modules.users.repository import UserRepository
+from app.modules.users.schemas import (
+    CompanyUnitOut,
+    DepartmentOut,
+    PermissionOut,
+    RoleOut,
+    UserCreate,
+    UserOut,
+    UsersMetadataOut,
+    UsersSummaryOut,
+    UserUpdate,
+)
+from app.shared.schemas import PaginatedResponse
+
+
+def resolve_effective_permissions(user: User) -> list[str]:
+    """Compute effective sorted permission codes by combining role defaults and user overrides."""
+    effective = {rp.permission.code for rp in user.role.role_permissions}
+    for override in user.permission_overrides:
+        if override.granted:
+            effective.add(override.permission.code)
+        else:
+            effective.discard(override.permission.code)
+    return sorted(effective)
+
+
+def to_user_out(user: User) -> UserOut:
+    """Convert a User ORM entity into a safe UserOut response schema."""
+    return UserOut(
+        id=user.id,
+        full_name=user.full_name,
+        email=user.email,
+        role=RoleOut.model_validate(user.role),
+        department=DepartmentOut.model_validate(user.department) if user.department else None,
+        unit=CompanyUnitOut.model_validate(user.unit),
+        is_active=user.is_active,
+        permissions=resolve_effective_permissions(user),
+        last_login_at=user.last_login_at,
+        created_at=user.created_at,
+    )
+
+
+class UserService:
+    """Business logic for user management and RBAC permissions."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = UserRepository(session)
+
+    async def list_users(
+        self,
+        page: int,
+        page_size: int,
+        search: str | None = None,
+        role_code: str | None = None,
+        is_active: bool | None = None,
+    ) -> PaginatedResponse[UserOut]:
+        users, total = await self.repo.list_paginated(
+            page=page,
+            page_size=page_size,
+            search=search,
+            role_code=role_code,
+            is_active=is_active,
+        )
+        return PaginatedResponse.create(
+            items=[to_user_out(u) for u in users],
+            total=total,
+            page=page,
+            page_size=page_size,
+        )
+
+    async def get_summary(self) -> UsersSummaryOut:
+        active_users, admins, standard_users = await self.repo.get_summary()
+        return UsersSummaryOut(
+            active_users=active_users,
+            admins=admins,
+            standard_users=standard_users,
+        )
+
+    async def get_metadata(self) -> UsersMetadataOut:
+        roles = await self.repo.list_roles()
+        departments = await self.repo.list_departments()
+        permissions = await self.repo.list_permissions()
+        units = await self.repo.list_units()
+        role_defaults = {
+            r.code: sorted(rp.permission.code for rp in r.role_permissions) for r in roles
+        }
+        return UsersMetadataOut(
+            roles=[RoleOut.model_validate(r) for r in roles],
+            departments=[DepartmentOut.model_validate(d) for d in departments],
+            permissions=[PermissionOut.model_validate(p) for p in permissions],
+            units=[CompanyUnitOut.model_validate(u) for u in units],
+            role_default_permissions=role_defaults,
+        )
+
+    async def get_user(self, user_id: UUID) -> UserOut:
+        user = await self.repo.get_by_id(user_id)
+        if not user:
+            raise NotFoundException("Usuário não encontrado.")
+        return to_user_out(user)
+
+    async def create_user(self, payload: UserCreate, actor_id: UUID) -> UserOut:
+        email_clean = payload.email.lower().strip()
+        if await self.repo.get_by_email(email_clean):
+            raise ConflictException("Já existe um usuário cadastrado com este e-mail.")
+
+        role = await self.repo.get_role_by_code(payload.role_code)
+        if not role:
+            raise ValidationAppException("Perfil de acesso inválido.")
+
+        unit = await self.repo.get_headquarters_unit()
+        if not unit:
+            raise ValidationAppException("Unidade Matriz não configurada no sistema.")
+
+        if payload.department_id is not None:
+            dept = await self.repo.get_department_by_id(payload.department_id)
+            if not dept:
+                raise ValidationAppException("Departamento informado não encontrado.")
+
+        perm_map = await self.repo.get_permissions_by_codes(
+            [o.permission_code for o in payload.permission_overrides]
+        )
+        if len(perm_map) != len({o.permission_code for o in payload.permission_overrides}):
+            raise ValidationAppException("Uma ou mais permissões informadas são inválidas.")
+
+        user = User(
+            full_name=payload.full_name.strip(),
+            email=email_clean,
+            password_hash=hash_password(payload.password),
+            role_id=role.id,
+            department_id=payload.department_id,
+            unit_id=unit.id,
+            is_active=True,
+        )
+        await self.repo.create_user(user)
+        if payload.permission_overrides:
+            overrides = [(perm_map[o.permission_code], o.granted) for o in payload.permission_overrides]
+            await self.repo.replace_permission_overrides(user, overrides, granted_by=actor_id)
+
+        await self.session.commit()
+        created = await self.repo.get_by_id(user.id)
+        assert created is not None
+        return to_user_out(created)
+
+    async def update_user(self, user_id: UUID, payload: UserUpdate, actor_id: UUID) -> UserOut:
+        user = await self.repo.get_by_id(user_id)
+        if not user:
+            raise NotFoundException("Usuário não encontrado.")
+
+        if payload.full_name is not None:
+            user.full_name = payload.full_name.strip()
+
+        if payload.role_code is not None:
+            role = await self.repo.get_role_by_code(payload.role_code)
+            if not role:
+                raise ValidationAppException("Perfil de acesso inválido.")
+            if user.id == actor_id and role.code != "admin":
+                raise ValidationAppException("Você não pode rebaixar seu próprio perfil de administrador.")
+            user.role_id = role.id
+
+        if payload.department_id is not None:
+            dept = await self.repo.get_department_by_id(payload.department_id)
+            if not dept:
+                raise ValidationAppException("Departamento informado não encontrado.")
+            user.department_id = dept.id
+
+        if payload.is_active is not None:
+            if user.id == actor_id and not payload.is_active:
+                raise ValidationAppException("Você não pode desativar sua própria conta.")
+            user.is_active = payload.is_active
+
+        if payload.password is not None:
+            user.password_hash = hash_password(payload.password)
+
+        if payload.permission_overrides is not None:
+            perm_map = await self.repo.get_permissions_by_codes(
+                [o.permission_code for o in payload.permission_overrides]
+            )
+            if len(perm_map) != len({o.permission_code for o in payload.permission_overrides}):
+                raise ValidationAppException("Uma ou mais permissões informadas são inválidas.")
+            overrides = [
+                (perm_map[o.permission_code], o.granted) for o in payload.permission_overrides
+            ]
+            await self.repo.replace_permission_overrides(user, overrides, granted_by=actor_id)
+
+        await self.session.commit()
+        updated = await self.repo.get_by_id(user.id)
+        assert updated is not None
+        return to_user_out(updated)
+
+    async def deactivate_user(self, user_id: UUID, actor_id: UUID) -> UserOut:
+        user = await self.repo.get_by_id(user_id)
+        if not user:
+            raise NotFoundException("Usuário não encontrado.")
+        if user.id == actor_id:
+            raise ValidationAppException("Você não pode desativar sua própria conta.")
+        await self.repo.soft_deactivate(user)
+        await self.session.commit()
+        refreshed = await self.repo.get_by_id(user.id)
+        assert refreshed is not None
+        return to_user_out(refreshed)

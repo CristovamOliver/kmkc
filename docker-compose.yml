@@ -1,0 +1,87 @@
+services:
+  postgres:
+    image: postgres:16.6-alpine3.20
+    container_name: kmkc-postgres-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kmkc_notas}
+      POSTGRES_USER: ${POSTGRES_USER:-kmkc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kmkc_dev_password_change_me}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - kmkc_pg_data_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kmkc} -d ${POSTGRES_DB:-kmkc_notas}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - kmkc_internal
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: kmkc-backend-dev
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kmkc}:${POSTGRES_PASSWORD:-kmkc_dev_password_change_me}@postgres:5432/${POSTGRES_DB:-kmkc_notas}
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      RUN_SEED: ${RUN_SEED:-true}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/alembic:/app/alembic
+      - ./backend/tests:/app/tests
+      - kmkc_storage_dev:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    networks:
+      - kmkc_internal
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: dev
+    container_name: kmkc-frontend-dev
+    restart: unless-stopped
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
+      VITE_PROXY_TARGET: http://backend:8000
+      VITE_APP_NAME: ${VITE_APP_NAME:-KMKC Notas}
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - kmkc_internal
+
+volumes:
+  kmkc_pg_data_dev:
+    name: kmkc_pg_data_dev
+  kmkc_storage_dev:
+    name: kmkc_storage_dev
+
+networks:
+  kmkc_internal:
+    name: kmkc_internal_dev
+    driver: bridge

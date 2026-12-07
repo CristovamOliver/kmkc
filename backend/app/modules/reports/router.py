@@ -1,0 +1,69 @@
+from datetime import date
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import FileResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db_session
+from app.core.dependencies import get_current_user, require_permission
+from app.modules.reports.schemas import FiscalReportOut, ReportGenerateIn, ReportsSummaryOut
+from app.modules.reports.service import ReportService
+from app.modules.users.models import User
+from app.shared.schemas import PaginatedResponse
+
+router = APIRouter(prefix="/reports", tags=["Relatórios Fiscais"])
+
+
+@router.get("/summary", response_model=ReportsSummaryOut)
+async def get_reports_summary(
+    competence_month: date = Query(...),
+    document_filter: str = Query(default="ALL", pattern="^(ALL|NFE_INBOUND|NFE_OUTBOUND|NFSE)$"),
+    status_filter: str = Query(default="ALL", alias="status", pattern="^(ALL|PAID|PENDING|CANCELLED)$"),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> ReportsSummaryOut:
+    """Return consolidated monetary KPIs and fiscal model breakdown for a competence month."""
+    return await ReportService(session).get_summary(
+        unit_id=current_user.unit_id,
+        unit_name=current_user.unit.trade_name,
+        competence_month=competence_month,
+        document_filter=document_filter,
+        status_filter=status_filter,
+    )
+
+
+@router.get("", response_model=PaginatedResponse[FiscalReportOut])
+async def list_report_history(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=50),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> PaginatedResponse[FiscalReportOut]:
+    """List persisted fiscal report export history."""
+    return await ReportService(session).list_history(
+        unit_id=current_user.unit_id,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/export", response_model=FiscalReportOut, status_code=status.HTTP_201_CREATED)
+async def generate_report(
+    payload: ReportGenerateIn,
+    current_user: User = Depends(require_permission("invoices:export")),
+    session: AsyncSession = Depends(get_db_session),
+) -> FiscalReportOut:
+    """Generate and persist a CSV, ZIP (XML+PDF), or PDF fiscal report."""
+    return await ReportService(session).generate_report(actor=current_user, payload=payload)
+
+
+@router.get("/{report_id}/download")
+async def download_report(
+    report_id: UUID,
+    _: User = Depends(require_permission("invoices:export")),
+    session: AsyncSession = Depends(get_db_session),
+) -> FileResponse:
+    """Download a previously generated fiscal report file."""
+    path, filename, media_type = await ReportService(session).get_report_download(report_id)
+    return FileResponse(path=path, filename=filename, media_type=media_type)
