@@ -1,0 +1,1 @@
+"""KMKC Notas backend package."""

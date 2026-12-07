@@ -1,0 +1,53 @@
+from collections.abc import Callable
+from uuid import UUID
+
+import jwt
+from fastapi import Depends
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.database import get_db_session
+from app.core.exceptions import ForbiddenException, UnauthorizedException
+from app.core.security import decode_access_token
+from app.modules.users.models import User
+from app.modules.users.repository import UserRepository
+from app.modules.users.service import resolve_effective_permissions
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{get_settings().api_prefix}/auth/token")
+
+
+async def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    session: AsyncSession = Depends(get_db_session),
+) -> User:
+    """Validate Bearer JWT token and load active user with role & permissions."""
+    try:
+        payload = decode_access_token(token)
+        user_id = UUID(payload["sub"])
+    except (jwt.PyJWTError, ValueError, KeyError) as exc:
+        raise UnauthorizedException("Token de acesso inválido ou expirado.") from exc
+
+    user = await UserRepository(session).get_by_id(user_id)
+    if not user or not user.is_active:
+        raise UnauthorizedException("Usuário inativo ou não encontrado.")
+    return user
+
+
+def require_permission(permission_code: str) -> Callable[..., User]:
+    """Dependency factory enforcing a specific granular permission."""
+
+    async def _dependency(current_user: User = Depends(get_current_user)) -> User:
+        if current_user.role.code == "admin":
+            # Admin always retains users:manage unless explicitly checked; resolve all effective perms
+            effective = set(resolve_effective_permissions(current_user))
+            if permission_code not in effective and permission_code != "users:manage":
+                raise ForbiddenException()
+            return current_user
+
+        effective = set(resolve_effective_permissions(current_user))
+        if permission_code not in effective:
+            raise ForbiddenException()
+        return current_user
+
+    return _dependency

@@ -1,0 +1,15 @@
+[project]
+name = "kmkc-notas-backend"
+version = "1.0.0"
+description = "API corporativa para controle de notas fiscais (PDF DANFE e XML) da KMKC Transportes & Turismo"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
