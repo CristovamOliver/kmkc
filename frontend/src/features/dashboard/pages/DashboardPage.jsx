@@ -4,6 +4,7 @@ import { AppShell } from "../../../components/layout/AppShell";
 import { InvoiceStatusBadge, OperationTypeBadge } from "../../../components/ui/Badge";
 import { GlassCard } from "../../../components/ui/GlassCard";
 import { invoicesService } from "../../../services/invoicesService";
+import { extractErrorMessage } from "../../../services/apiClient";
 import { useAuth } from "../../../store/AuthContext";
 import { formatCurrencyBRL, formatDateBR } from "../../../utils/formatters";
 import { InvoiceDetailModal } from "../../invoices/components/InvoiceDetailModal";
@@ -15,6 +16,7 @@ export function DashboardPage() {
   const [search, setSearch] = useState("");
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [droppedFile, setDroppedFile] = useState(null);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState(null);
@@ -22,9 +24,12 @@ export function DashboardPage() {
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const data = await invoicesService.getDashboard();
       setDashboard(data);
+    } catch (err) {
+      setLoadError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -73,6 +78,22 @@ export function DashboardPage() {
           </div>
         ) : null}
       </section>
+
+      {loadError ? (
+        <div
+          role="alert"
+          className="rounded bg-light-error-container text-light-on-error-container px-4 py-3 font-body text-body-sm flex items-center justify-between gap-3"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadDashboard}
+            className="underline font-label text-label-md shrink-0"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      ) : null}
 
       <section aria-label="Indicadores de notas fiscais" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md items-stretch">
         <GlassCard className="h-full p-gutter-lg flex flex-col justify-between gap-gutter-sm">
@@ -292,7 +313,7 @@ export function DashboardPage() {
                     <td className="px-4 py-3">
                       <InvoiceStatusBadge status={inv.status} />
                     </td>
-                    <td className="px-4 py-3 text-right font-body text-body-md font-semibold tabular-nums">
+                    <td className="px-4 py-3 text-right font-mono text-mono-sm font-semibold tabular-nums">
                       {formatCurrencyBRL(inv.total_amount)}
                     </td>
                     <td className="px-4 py-3 text-right">

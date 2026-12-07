@@ -140,7 +140,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                 <span className="font-body text-body-md font-medium text-light-on-surface">
                   {invoice.issuer.legal_name}
                 </span>
-                <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
                   {invoice.issuer.document_type} {formatDocument(invoice.issuer.document_number)}
                 </span>
               </div>
@@ -152,7 +152,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                   {invoice.recipient?.legal_name || "Não informado"}
                 </span>
                 {invoice.recipient ? (
-                  <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                  <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
                     {invoice.recipient.document_type}{" "}
                     {formatDocument(invoice.recipient.document_number)}
                   </span>
@@ -170,7 +170,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                 <span className="font-label text-label-md text-light-on-surface-variant">
                   Valor Total da Nota
                 </span>
-                <span className="font-headline text-headline-md text-light-primary tabular-nums">
+                <span className="font-mono text-headline-md text-light-primary tabular-nums">
                   {formatCurrencyBRL(invoice.total_amount)}
                 </span>
               </div>
@@ -216,17 +216,28 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                 </div>
 
                 {cancelMode ? (
-                  <div className="flex flex-col gap-2 pt-2 border-t border-light-outline-variant/30">
-                    <input
-                      type="text"
-                      value={cancelReason}
-                      onChange={(e) => setCancelReason(e.target.value)}
-                      placeholder="Informe o motivo obrigatório do cancelamento..."
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
-                    />
+                  <div className="flex flex-col gap-2.5 pt-2 border-t border-light-outline-variant/30">
+                    <div
+                      role="alert"
+                      className="rounded bg-light-error-container/80 text-light-on-error-container px-3 py-2 font-body text-body-sm"
+                    >
+                      Atenção: o cancelamento é irreversível e preserva o registro na trilha de auditoria fiscal.
+                    </div>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-label text-label-md text-light-on-surface">
+                        Motivo do cancelamento
+                      </span>
+                      <input
+                        type="text"
+                        value={cancelReason}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                        placeholder="Informe o motivo obrigatório do cancelamento..."
+                        className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
+                      />
+                    </label>
                     <div className="flex justify-end gap-2">
                       <Button variant="secondary" onClick={() => setCancelMode(false)}>
-                        Desistir
+                        Manter nota
                       </Button>
                       <Button
                         variant="danger"

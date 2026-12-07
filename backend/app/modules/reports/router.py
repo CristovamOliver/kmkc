@@ -61,9 +61,12 @@ async def generate_report(
 @router.get("/{report_id}/download")
 async def download_report(
     report_id: UUID,
-    _: User = Depends(require_permission("invoices:export")),
+    current_user: User = Depends(require_permission("invoices:export")),
     session: AsyncSession = Depends(get_db_session),
 ) -> FileResponse:
     """Download a previously generated fiscal report file."""
-    path, filename, media_type = await ReportService(session).get_report_download(report_id)
+    path, filename, media_type = await ReportService(session).get_report_download(
+        report_id=report_id,
+        unit_id=current_user.unit_id,
+    )
     return FileResponse(path=path, filename=filename, media_type=media_type)

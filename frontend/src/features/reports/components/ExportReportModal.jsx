@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../../../components/ui/Button";
 import { Modal } from "../../../components/ui/Modal";
 import { useAsyncAction } from "../../../hooks/useAsyncAction";
@@ -16,6 +16,16 @@ export function ExportReportModal({ open, defaultCompetence, onClose, onGenerate
   const [includeXml, setIncludeXml] = useState(true);
   const [includePdf, setIncludePdf] = useState(true);
   const [includeCsv, setIncludeCsv] = useState(true);
+
+  useEffect(() => {
+    if (open) {
+      setCompetence(defaultCompetence || competenceOptions[0]?.value || "2026-12-01");
+      setTitle("Fechamento Fiscal — Matriz");
+      setIncludeXml(true);
+      setIncludePdf(true);
+      setIncludeCsv(true);
+    }
+  }, [open, defaultCompetence]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

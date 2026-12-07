@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.dependencies import get_current_user, require_permission
-from app.core.exceptions import ForbiddenException
+from app.core.exceptions import ForbiddenException, ValidationAppException
 from app.modules.invoices.schemas import (
     DashboardOut,
     InvoiceDetailOut,
@@ -22,6 +23,23 @@ from app.modules.users.service import resolve_effective_permissions
 from app.shared.schemas import MessageResponse, PaginatedResponse
 
 router = APIRouter(prefix="/invoices", tags=["Notas Fiscais"])
+
+
+async def _read_upload_bounded(file: UploadFile) -> bytes:
+    """Read an uploaded file in chunks and reject payloads exceeding the max size before buffering."""
+    max_bytes = get_settings().max_upload_size_bytes
+    chunks: list[bytes] = []
+    total = 0
+    chunk_size = 64 * 1024
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValidationAppException("O arquivo excede o limite máximo de 10 MB.")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 @router.get("/dashboard", response_model=DashboardOut)
@@ -40,7 +58,7 @@ async def preview_invoice_file(
     session: AsyncSession = Depends(get_db_session),
 ) -> InvoiceParsePreviewOut:
     """Extract metadata from PDF DANFE or XML without persisting to the database."""
-    content = await file.read()
+    content = await _read_upload_bounded(file)
     return InvoiceService(session).preview_file(
         filename=file.filename or "documento.pdf",
         content_type=file.content_type,
@@ -100,7 +118,7 @@ async def upload_and_create_invoice(
     session: AsyncSession = Depends(get_db_session),
 ) -> InvoiceDetailOut:
     """Upload a PDF DANFE or XML file and persist the invoice transactionally."""
-    content = await file.read()
+    content = await _read_upload_bounded(file)
     return await InvoiceService(session).create_from_upload(
         actor=current_user,
         filename=file.filename or "nota.pdf",
@@ -131,7 +149,7 @@ async def attach_complementary_file(
     session: AsyncSession = Depends(get_db_session),
 ) -> InvoiceDetailOut:
     """Attach the complementary PDF or XML file to an existing invoice."""
-    content = await file.read()
+    content = await _read_upload_bounded(file)
     return await InvoiceService(session).attach_file(
         invoice_id=invoice_id,
         actor=current_user,
@@ -144,11 +162,13 @@ async def attach_complementary_file(
 @router.get("/{invoice_id}", response_model=InvoiceDetailOut)
 async def get_invoice_detail(
     invoice_id: UUID,
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> InvoiceDetailOut:
     """Get full details and status audit history for an invoice."""
-    return await InvoiceService(session).get_invoice_detail(invoice_id)
+    return await InvoiceService(session).get_invoice_detail(
+        invoice_id=invoice_id, unit_id=current_user.unit_id
+    )
 
 
 @router.patch("/{invoice_id}/status", response_model=InvoiceDetailOut)
@@ -187,11 +207,11 @@ async def delete_invoice(
 async def download_invoice_file(
     invoice_id: UUID,
     file_type: str,
-    _: User = Depends(require_permission("invoices:export")),
+    current_user: User = Depends(require_permission("invoices:export")),
     session: AsyncSession = Depends(get_db_session),
 ) -> FileResponse:
     """Download the stored PDF DANFE or XML file for an invoice."""
     path, original_name, mime_type = await InvoiceService(session).get_download_file(
-        invoice_id=invoice_id, file_type=file_type
+        invoice_id=invoice_id, file_type=file_type, unit_id=current_user.unit_id
     )
     return FileResponse(path=path, filename=original_name, media_type=mime_type)

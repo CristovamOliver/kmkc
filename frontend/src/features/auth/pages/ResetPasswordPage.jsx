@@ -57,7 +57,7 @@ export function ResetPasswordPage() {
                 required
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                className="w-full rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/70 px-3.5 py-2.5 text-body-md"
+                className="w-full rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/70 px-3.5 py-2.5 text-body-md focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
               />
             </label>
           ) : null}

@@ -1,5 +1,6 @@
 import axios from "axios";
 import { env } from "../config/env";
+import { loadingTracker } from "../store/loadingTracker";
 
 const STORAGE_KEYS = {
   ACCESS_TOKEN: "kmkc_access_token",
@@ -50,8 +51,12 @@ export function extractErrorMessage(error) {
   const apiMsg = error?.response?.data?.error?.message;
   if (apiMsg) return apiMsg;
   if (error?.response?.status === 413) return "O arquivo excede o tamanho máximo permitido.";
+  if (error?.code === "ECONNABORTED") return "A requisição demorou mais que o esperado. Tente novamente.";
   if (error?.message === "Network Error") return "Não foi possível conectar ao servidor.";
-  return error?.message || "Erro inesperado ao processar solicitação.";
+  if (error?.message && !/^Request failed with status code \d+$/i.test(error.message)) {
+    return error.message;
+  }
+  return "Erro inesperado ao processar solicitação.";
 }
 
 const apiClient = axios.create({
@@ -59,10 +64,71 @@ const apiClient = axios.create({
   timeout: 30000,
 });
 
+let nextTaskSeq = 0;
+
+function classifyRequest(config) {
+  const url = config.url || "";
+  const method = (config.method || "get").toLowerCase();
+
+  if (method === "get" && url === "/notifications") {
+    return null;
+  }
+  if (url.includes("/invoices/parse-preview")) {
+    return { kind: "upload", label: "Analisando documento fiscal (PDF/XML)..." };
+  }
+  if (method === "post" && (url === "/invoices" || /\/invoices\/[^/]+\/files/.test(url))) {
+    return { kind: "upload", label: "Importando documento fiscal..." };
+  }
+  if (method === "post" && url.includes("/reports/export")) {
+    return { kind: "generation", label: "Gerando pacote contábil..." };
+  }
+  if (url.includes("/download")) {
+    return { kind: "download", label: "Baixando arquivo..." };
+  }
+  return { kind: "request", label: "Carregando dados..." };
+}
+
 apiClient.interceptors.request.use((config) => {
   const { accessToken } = getStoredTokens();
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`;
+  }
+
+  if (!config._loadingTaskId) {
+    const meta = classifyRequest(config);
+    if (meta) {
+      const taskId = `api-${++nextTaskSeq}`;
+      config._loadingTaskId = taskId;
+      loadingTracker.startTask(taskId, meta);
+
+      if (meta.kind === "upload") {
+        const prevUpload = config.onUploadProgress;
+        config.onUploadProgress = (evt) => {
+          if (evt.total) {
+            const pct = Math.round((evt.loaded * 100) / evt.total);
+            loadingTracker.updateTask(taskId, {
+              progress: pct,
+              label:
+                pct < 100
+                  ? `${meta.label} (${pct}%)`
+                  : "Processando arquivo no servidor...",
+            });
+          }
+          prevUpload?.(evt);
+        };
+      }
+
+      if (meta.kind === "download") {
+        const prevDownload = config.onDownloadProgress;
+        config.onDownloadProgress = (evt) => {
+          if (evt.total) {
+            const pct = Math.round((evt.loaded * 100) / evt.total);
+            loadingTracker.updateTask(taskId, { progress: pct });
+          }
+          prevDownload?.(evt);
+        };
+      }
+    }
   }
   return config;
 });
@@ -70,7 +136,12 @@ apiClient.interceptors.request.use((config) => {
 let refreshPromise = null;
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (response.config?._loadingTaskId) {
+      loadingTracker.finishTask(response.config._loadingTaskId);
+    }
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
     if (
@@ -81,7 +152,11 @@ apiClient.interceptors.response.use(
     ) {
       const { refreshToken } = getStoredTokens();
       if (!refreshToken) {
+        if (originalRequest?._loadingTaskId) {
+          loadingTracker.finishTask(originalRequest._loadingTaskId);
+        }
         clearStoredTokens();
+        window.dispatchEvent(new Event("kmkc:unauthorized"));
         return Promise.reject(error);
       }
 
@@ -105,10 +180,16 @@ apiClient.interceptors.response.use(
         originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
         return apiClient(originalRequest);
       } catch (refreshError) {
+        if (originalRequest?._loadingTaskId) {
+          loadingTracker.finishTask(originalRequest._loadingTaskId);
+        }
         clearStoredTokens();
         window.dispatchEvent(new Event("kmkc:unauthorized"));
         return Promise.reject(refreshError);
       }
+    }
+    if (originalRequest?._loadingTaskId) {
+      loadingTracker.finishTask(originalRequest._loadingTaskId);
     }
     return Promise.reject(error);
   }

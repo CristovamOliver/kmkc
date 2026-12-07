@@ -31,13 +31,14 @@ def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
 
+    is_prod = settings.environment == "production"
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
         description="API corporativa para controle de notas fiscais (PDF DANFE e XML) da KMKC Transportes & Turismo.",
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
         lifespan=lifespan,
     )
 

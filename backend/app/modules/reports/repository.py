@@ -18,12 +18,14 @@ class ReportRepository:
         await self.session.flush()
         return report
 
-    async def get_by_id(self, report_id: UUID) -> FiscalReport | None:
+    async def get_by_id(self, report_id: UUID, unit_id: UUID | None = None) -> FiscalReport | None:
         stmt = (
             select(FiscalReport)
             .where(FiscalReport.id == report_id)
             .options(selectinload(FiscalReport.generator))
         )
+        if unit_id is not None:
+            stmt = stmt.where(FiscalReport.unit_id == unit_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
     async def list_paginated(

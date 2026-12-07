@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AppShell } from "../../../components/layout/AppShell";
 import { InvoiceStatusBadge, OperationTypeBadge } from "../../../components/ui/Badge";
@@ -6,6 +6,7 @@ import { Button } from "../../../components/ui/Button";
 import { GlassCard } from "../../../components/ui/GlassCard";
 import { Pagination } from "../../../components/ui/Pagination";
 import { useDebounce } from "../../../hooks/useDebounce";
+import { extractErrorMessage } from "../../../services/apiClient";
 import { invoicesService } from "../../../services/invoicesService";
 import { useAuth } from "../../../store/AuthContext";
 import {
@@ -35,13 +36,24 @@ export function InvoicesPage() {
 
   const [data, setData] = useState({ items: [], total: 0, page: 1, total_pages: 0 });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState(null);
+  const requestIdRef = useRef(0);
+  const prevFiltersRef = useRef({
+    operationType,
+    statusFilter,
+    competenceMonth,
+    debouncedNumber,
+    debouncedSearch,
+  });
 
   const competenceOptions = buildCompetenceOptions(12);
 
   const loadInvoices = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
     setLoading(true);
+    setLoadError("");
     try {
       const res = await invoicesService.listInvoices({
         page,
@@ -52,19 +64,43 @@ export function InvoicesPage() {
         invoice_number: debouncedNumber || undefined,
         search: debouncedSearch || undefined,
       });
-      setData(res);
+      if (reqId === requestIdRef.current) {
+        setData(res);
+      }
+    } catch (err) {
+      if (reqId === requestIdRef.current) {
+        setLoadError(extractErrorMessage(err));
+      }
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [page, operationType, statusFilter, competenceMonth, debouncedNumber, debouncedSearch]);
 
   useEffect(() => {
-    loadInvoices();
-  }, [loadInvoices]);
+    const prev = prevFiltersRef.current;
+    const filtersChanged =
+      prev.operationType !== operationType ||
+      prev.statusFilter !== statusFilter ||
+      prev.competenceMonth !== competenceMonth ||
+      prev.debouncedNumber !== debouncedNumber ||
+      prev.debouncedSearch !== debouncedSearch;
 
-  useEffect(() => {
-    setPage(1);
-  }, [operationType, statusFilter, competenceMonth, debouncedNumber, debouncedSearch]);
+    prevFiltersRef.current = {
+      operationType,
+      statusFilter,
+      competenceMonth,
+      debouncedNumber,
+      debouncedSearch,
+    };
+
+    if (filtersChanged && page !== 1) {
+      setPage(1);
+      return;
+    }
+    loadInvoices();
+  }, [loadInvoices, page, operationType, statusFilter, competenceMonth, debouncedNumber, debouncedSearch]);
 
   return (
     <AppShell searchQuery={search} onSearchChange={setSearch}>
@@ -84,15 +120,15 @@ export function InvoicesPage() {
         ) : null}
       </section>
 
-      <GlassCard className="p-gutter-md grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+      <GlassCard className="p-gutter-md grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md border-t-2 border-t-[#98B9E8] dark:border-t-[#E05252] bg-[#DCE4F0]/90 dark:bg-[#0E223E]/90">
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface-variant">
+          <span className="font-label text-label-md text-light-primary">
             Tipo de operação
           </span>
           <select
             value={operationType}
             onChange={(e) => setOperationType(e.target.value)}
-            className="rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/60 px-3 py-2 text-body-md"
+            className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
           >
             <option value="">Todos os tipos</option>
             <option value="INBOUND">Entrada</option>
@@ -101,11 +137,11 @@ export function InvoicesPage() {
         </label>
 
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface-variant">Status</span>
+          <span className="font-label text-label-md text-light-primary">Status</span>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/60 px-3 py-2 text-body-md"
+            className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
           >
             <option value="">Todos os status</option>
             <option value="PAID">Pago</option>
@@ -115,13 +151,13 @@ export function InvoicesPage() {
         </label>
 
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface-variant">
+          <span className="font-label text-label-md text-light-primary">
             Competência
           </span>
           <select
             value={competenceMonth}
             onChange={(e) => setCompetenceMonth(e.target.value)}
-            className="rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/60 px-3 py-2 text-body-md"
+            className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
           >
             <option value="">Todas as competências</option>
             {competenceOptions.map((opt) => (
@@ -133,7 +169,7 @@ export function InvoicesPage() {
         </label>
 
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface-variant">
+          <span className="font-label text-label-md text-light-primary">
             Filtrar por número
           </span>
           <input
@@ -141,10 +177,26 @@ export function InvoicesPage() {
             value={invoiceNumber}
             onChange={(e) => setInvoiceNumber(e.target.value)}
             placeholder="Ex.: 004128"
-            className="rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/60 px-3 py-2 text-body-md"
+            className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md font-mono tabular-nums text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
           />
         </label>
       </GlassCard>
+
+      {loadError ? (
+        <div
+          role="alert"
+          className="rounded bg-light-error-container text-light-on-error-container px-4 py-3 font-body text-body-sm flex items-center justify-between gap-3"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadInvoices}
+            className="underline font-label text-label-md shrink-0"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      ) : null}
 
       <section className="w-full overflow-x-auto rounded-md bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-surface-bright shadow-sm">
         <table className="w-full text-left border-collapse">
@@ -200,7 +252,7 @@ export function InvoicesPage() {
                     <td className="px-4 py-3">
                       <InvoiceStatusBadge status={inv.status} />
                     </td>
-                    <td className="px-4 py-3 text-right font-body text-body-md font-semibold tabular-nums">
+                    <td className="px-4 py-3 text-right font-mono text-mono-sm font-semibold tabular-nums">
                       {formatCurrencyBRL(inv.total_amount)}
                     </td>
                     <td className="px-4 py-3 text-right">

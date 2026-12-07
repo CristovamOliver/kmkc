@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { notificationsService } from "../../services/notificationsService";
+import { useTheme } from "../../store/ThemeContext";
 import { formatDateTimeBR } from "../../utils/formatters";
 
 export function Topbar({ onOpenMobileMenu, searchQuery, onSearchChange }) {
   const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
   const [notifOpen, setNotifOpen] = useState(false);
   const [feed, setFeed] = useState({ unread_count: 0, items: [] });
+  const notifContainerRef = useRef(null);
 
   const loadNotifications = async () => {
     try {
@@ -21,6 +24,24 @@ export function Topbar({ onOpenMobileMenu, searchQuery, onSearchChange }) {
     loadNotifications();
   }, []);
 
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setNotifOpen(false);
+    };
+    const onMouseDown = (e) => {
+      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [notifOpen]);
+
   const handleSubmitSearch = (e) => {
     e.preventDefault();
     if (searchQuery?.trim()) {
@@ -29,13 +50,21 @@ export function Topbar({ onOpenMobileMenu, searchQuery, onSearchChange }) {
   };
 
   const handleMarkAllRead = async () => {
-    await notificationsService.markAllRead();
-    await loadNotifications();
+    try {
+      await notificationsService.markAllRead();
+      await loadNotifications();
+    } catch {
+      // Ignore transient notification errors without breaking the UI
+    }
   };
 
   const handleMarkOneRead = async (id) => {
-    await notificationsService.markRead(id);
-    await loadNotifications();
+    try {
+      await notificationsService.markRead(id);
+      await loadNotifications();
+    } catch {
+      // Ignore transient notification errors without breaking the UI
+    }
   };
 
   return (
@@ -62,21 +91,35 @@ export function Topbar({ onOpenMobileMenu, searchQuery, onSearchChange }) {
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            aria-label="Buscar notas fiscais"
             placeholder="Buscar por número da nota, CNPJ ou emitente..."
             className="w-full rounded bg-light-surface-container-lowest/80 border border-light-outline-variant/50 pl-9 pr-3 py-2 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant/70 focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
           />
         </div>
       </form>
 
-      <div className="relative flex items-center gap-gutter-sm">
+      <div ref={notifContainerRef} className="relative flex items-center gap-gutter-sm">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
+          title={theme === "dark" ? "Alternar para tema claro" : "Alternar para tema escuro"}
+          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/80 border border-light-outline-variant/50 text-light-on-surface-variant hover:text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+        >
+          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+            {theme === "dark" ? "light_mode" : "dark_mode"}
+          </span>
+        </button>
         <button
           type="button"
           aria-label="Notificações"
+          aria-expanded={notifOpen}
+          aria-haspopup="true"
           onClick={() => {
             setNotifOpen((prev) => !prev);
             if (!notifOpen) loadNotifications();
           }}
-          className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/80 border border-light-outline-variant/50 text-light-on-surface-variant hover:text-light-on-surface transition-colors duration-state-change"
+          className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/80 border border-light-outline-variant/50 text-light-on-surface-variant hover:text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
         >
           <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
             notifications
@@ -124,7 +167,9 @@ export function Topbar({ onOpenMobileMenu, searchQuery, onSearchChange }) {
                         {item.title}
                       </span>
                       {!item.is_read ? (
-                        <span className="w-2 h-2 rounded-full bg-light-secondary shrink-0" />
+                        <span className="w-2 h-2 rounded-full bg-light-secondary shrink-0">
+                          <span className="sr-only">Não lida</span>
+                        </span>
                       ) : null}
                     </div>
                     <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5">

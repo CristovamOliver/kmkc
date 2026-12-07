@@ -3,6 +3,7 @@ import { AppShell } from "../../../components/layout/AppShell";
 import { Button } from "../../../components/ui/Button";
 import { GlassCard } from "../../../components/ui/GlassCard";
 import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { extractErrorMessage } from "../../../services/apiClient";
 import { reportsService } from "../../../services/reportsService";
 import { useAuth } from "../../../store/AuthContext";
 import {
@@ -19,24 +20,31 @@ export function ReportsPage() {
   const { loading: actionLoading, error, run } = useAsyncAction();
   const competenceOptions = buildCompetenceOptions(12);
 
+  const [search, setSearch] = useState("");
   const [competence, setCompetence] = useState(competenceOptions[0]?.value || "2026-12-01");
   const [docFilter, setDocFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [summary, setSummary] = useState(null);
   const [history, setHistory] = useState({ items: [] });
+  const [loadError, setLoadError] = useState("");
   const [exportOpen, setExportOpen] = useState(false);
 
   const loadData = useCallback(async () => {
-    const [sumRes, histRes] = await Promise.all([
-      reportsService.getSummary({
-        competence_month: competence,
-        document_filter: docFilter,
-        status: statusFilter,
-      }),
-      reportsService.listHistory({ page: 1, page_size: 10 }),
-    ]);
-    setSummary(sumRes);
-    setHistory(histRes);
+    setLoadError("");
+    try {
+      const [sumRes, histRes] = await Promise.all([
+        reportsService.getSummary({
+          competence_month: competence,
+          document_filter: docFilter,
+          status: statusFilter,
+        }),
+        reportsService.listHistory({ page: 1, page_size: 10 }),
+      ]);
+      setSummary(sumRes);
+      setHistory(histRes);
+    } catch (err) {
+      setLoadError(extractErrorMessage(err));
+    }
   }, [competence, docFilter, statusFilter]);
 
   useEffect(() => {
@@ -68,7 +76,7 @@ export function ReportsPage() {
   };
 
   return (
-    <AppShell>
+    <AppShell searchQuery={search} onSearchChange={setSearch}>
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
         <div>
           <h1 className="font-headline text-headline-lg text-light-on-surface">
@@ -85,21 +93,33 @@ export function ReportsPage() {
         ) : null}
       </section>
 
-      {error ? (
-        <div className="rounded bg-light-error-container text-light-on-error-container px-4 py-3 font-body text-body-sm">
-          {error}
+      {error || loadError ? (
+        <div
+          role="alert"
+          className="rounded bg-light-error-container text-light-on-error-container px-4 py-3 font-body text-body-sm flex items-center justify-between gap-3"
+        >
+          <span>{error || loadError}</span>
+          {loadError ? (
+            <button
+              type="button"
+              onClick={loadData}
+              className="underline font-label text-label-md shrink-0"
+            >
+              Tentar novamente
+            </button>
+          ) : null}
         </div>
       ) : null}
 
-      <GlassCard className="p-gutter-md grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+      <GlassCard className="p-gutter-md grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md border-t-2 border-t-[#98B9E8] dark:border-t-[#E05252] bg-[#DCE4F0]/90 dark:bg-[#0E223E]/90">
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface-variant">
+          <span className="font-label text-label-md text-light-primary">
             Competência
           </span>
           <select
             value={competence}
             onChange={(e) => setCompetence(e.target.value)}
-            className="rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/60 px-3 py-2 text-body-md"
+            className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
           >
             {competenceOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -110,13 +130,13 @@ export function ReportsPage() {
         </label>
 
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface-variant">
+          <span className="font-label text-label-md text-light-primary">
             Tipo de documento
           </span>
           <select
             value={docFilter}
             onChange={(e) => setDocFilter(e.target.value)}
-            className="rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/60 px-3 py-2 text-body-md"
+            className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
           >
             <option value="ALL">Todos (NF-e e NFS-e)</option>
             <option value="NFE_INBOUND">NF-e Entrada</option>
@@ -126,11 +146,11 @@ export function ReportsPage() {
         </label>
 
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface-variant">Status</span>
+          <span className="font-label text-label-md text-light-primary">Status</span>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/60 px-3 py-2 text-body-md"
+            className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
           >
             <option value="ALL">Todos os status</option>
             <option value="PAID">Somente pagas</option>
@@ -140,12 +160,12 @@ export function ReportsPage() {
         </label>
 
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface-variant">Unidade</span>
+          <span className="font-label text-label-md text-light-primary">Unidade</span>
           <input
             type="text"
             readOnly
             value={summary?.unit_name || user?.unit?.trade_name || "Matriz — KMKC Transportes"}
-            className="rounded bg-light-surface-container-low/70 border border-light-outline-variant/60 px-3 py-2 text-body-md text-light-on-surface-variant"
+            className="rounded bg-[#E4EDF9]/70 dark:bg-[#132B4D]/80 border border-[#C3D3EA] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface-variant"
           />
         </label>
       </GlassCard>
@@ -163,7 +183,7 @@ export function ReportsPage() {
             </span>
           </header>
           <div className="flex flex-col gap-gutter-xs">
-            <p className="font-headline text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
+            <p className="font-mono text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
               {formatCurrencyBRL(summary?.total_amount)}
             </p>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
@@ -184,7 +204,7 @@ export function ReportsPage() {
             </span>
           </header>
           <div className="flex flex-col gap-gutter-xs">
-            <p className="font-headline text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
+            <p className="font-mono text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
               {formatCurrencyBRL(summary?.inbound_amount)}
             </p>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
@@ -205,7 +225,7 @@ export function ReportsPage() {
             </span>
           </header>
           <div className="flex flex-col gap-gutter-xs">
-            <p className="font-headline text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
+            <p className="font-mono text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
               {formatCurrencyBRL(summary?.outbound_amount)}
             </p>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
@@ -247,7 +267,14 @@ export function ReportsPage() {
                       {item.count} notas ({item.percentage}%)
                     </span>
                   </div>
-                  <div className="w-full h-2.5 rounded-full bg-light-surface-container overflow-hidden">
+                  <div
+                    role="progressbar"
+                    aria-label={item.label}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(item.percentage)}
+                    className="w-full h-2.5 rounded-full bg-light-surface-container overflow-hidden"
+                  >
                     <div
                       className={`h-full rounded-full ${barColor}`}
                       style={{ width: `${item.percentage}%` }}
@@ -289,7 +316,7 @@ export function ReportsPage() {
                   <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     table_view
                   </span>
-                  Gerar
+                  Gerar relatório
                 </button>
               ) : null}
             </div>
@@ -313,7 +340,7 @@ export function ReportsPage() {
                   <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     archive
                   </span>
-                  Gerar
+                  Gerar pacote
                 </button>
               ) : null}
             </div>
@@ -337,7 +364,7 @@ export function ReportsPage() {
                   <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     picture_as_pdf
                   </span>
-                  Gerar
+                  Gerar PDF
                 </button>
               ) : null}
             </div>

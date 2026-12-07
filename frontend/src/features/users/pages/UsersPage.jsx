@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "../../../components/layout/AppShell";
 import { Button } from "../../../components/ui/Button";
 import { GlassCard } from "../../../components/ui/GlassCard";
 import { Pagination } from "../../../components/ui/Pagination";
 import { useDebounce } from "../../../hooks/useDebounce";
+import { extractErrorMessage } from "../../../services/apiClient";
 import { usersService } from "../../../services/usersService";
 import { useAuth } from "../../../store/AuthContext";
 import { formatDateTimeBR, getInitials } from "../../../utils/formatters";
@@ -21,29 +22,46 @@ export function UsersPage() {
   const [metadata, setMetadata] = useState(null);
   const [summary, setSummary] = useState({ active_users: 0, admins: 0, standard_users: 0 });
   const [usersPage, setUsersPage] = useState({ items: [], total: 0, page: 1, total_pages: 0 });
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const prevSearchRef = useRef(debouncedSearch);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
 
   const loadUsers = useCallback(async () => {
-    const [metaRes, sumRes, listRes] = await Promise.all([
-      usersService.getMetadata(),
-      usersService.getSummary(),
-      usersService.listUsers({
-        page,
-        page_size: pageSize,
-        search: debouncedSearch || undefined,
-      }),
-    ]);
-    setMetadata(metaRes);
-    setSummary(sumRes);
-    setUsersPage(listRes);
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [metaRes, sumRes, listRes] = await Promise.all([
+        usersService.getMetadata(),
+        usersService.getSummary(),
+        usersService.listUsers({
+          page,
+          page_size: pageSize,
+          search: debouncedSearch || undefined,
+        }),
+      ]);
+      setMetadata(metaRes);
+      setSummary(sumRes);
+      setUsersPage(listRes);
+    } catch (err) {
+      setLoadError(extractErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   }, [page, debouncedSearch]);
 
   useEffect(() => {
+    const searchChanged = prevSearchRef.current !== debouncedSearch;
+    prevSearchRef.current = debouncedSearch;
+    if (searchChanged && page !== 1) {
+      setPage(1);
+      return;
+    }
     loadUsers();
-  }, [loadUsers]);
+  }, [loadUsers, page, debouncedSearch]);
 
   return (
     <AppShell searchQuery={search} onSearchChange={setSearch}>
@@ -131,7 +149,41 @@ export function UsersPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-light-outline-variant/30">
-            {usersPage.items.map((u) => (
+            {loadError ? (
+              <tr>
+                <td colSpan={6} className="px-4 py-8 text-center">
+                  <div className="flex flex-col items-center gap-2 text-light-error font-body text-body-sm">
+                    <span>{loadError}</span>
+                    <button
+                      type="button"
+                      onClick={loadUsers}
+                      className="underline font-label text-label-md"
+                    >
+                      Tentar novamente
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ) : loading ? (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="px-4 py-8 text-center font-body text-body-md text-light-on-surface-variant"
+                >
+                  Carregando usuários...
+                </td>
+              </tr>
+            ) : usersPage.items.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="px-4 py-8 text-center font-body text-body-md text-light-on-surface-variant"
+                >
+                  Nenhum colaborador encontrado para os critérios informados.
+                </td>
+              </tr>
+            ) : (
+              usersPage.items.map((u) => (
               <tr key={u.id} className="hover:bg-light-surface-container-low/50 transition-colors">
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-gutter-sm">
@@ -219,7 +271,8 @@ export function UsersPage() {
                   </div>
                 </td>
               </tr>
-            ))}
+            ))
+            )}
           </tbody>
         </table>
 

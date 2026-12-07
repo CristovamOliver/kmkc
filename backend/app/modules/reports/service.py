@@ -67,7 +67,7 @@ class ReportService:
     ) -> ReportsSummaryOut:
         fiscal_model, op_type = _map_document_filter(document_filter)
         status_val = None if status_filter == "ALL" else status_filter
-        invoices = await self.invoice_repo.list_for_export(
+        metrics = await self.invoice_repo.get_summary_metrics(
             unit_id=unit_id,
             competence_month=competence_month.replace(day=1),
             fiscal_model=fiscal_model,
@@ -75,51 +75,45 @@ class ReportService:
             status=status_val,
         )
 
-        total_amount = sum((Decimal(i.total_amount) for i in invoices), Decimal("0.00"))
-        inbound = [i for i in invoices if i.operation_type == "INBOUND"]
-        outbound = [i for i in invoices if i.operation_type == "OUTBOUND"]
-
-        inbound_amount = sum((Decimal(i.total_amount) for i in inbound), Decimal("0.00"))
-        outbound_amount = sum((Decimal(i.total_amount) for i in outbound), Decimal("0.00"))
-
-        total_count = len(invoices)
-        nfe_out = [i for i in invoices if i.fiscal_model == "NFE" and i.operation_type == "OUTBOUND"]
-        nfe_in = [i for i in invoices if i.fiscal_model == "NFE" and i.operation_type == "INBOUND"]
-        nfse = [i for i in invoices if i.fiscal_model == "NFSE"]
+        total_count = int(metrics["total_count"])
 
         def pct(count: int) -> float:
             return round((count / total_count) * 100, 1) if total_count > 0 else 0.0
 
+        nfe_out_count = int(metrics["nfe_out_count"])
+        nfe_in_count = int(metrics["nfe_in_count"])
+        nfse_count = int(metrics["nfse_count"])
+
         composition = [
             ModelBreakdownOut(
                 label="NF-e Saída (Transporte e Fretamento)",
-                count=len(nfe_out),
-                percentage=pct(len(nfe_out)),
-                total_amount=sum((Decimal(i.total_amount) for i in nfe_out), Decimal("0.00")),
+                count=nfe_out_count,
+                percentage=pct(nfe_out_count),
+                total_amount=Decimal(metrics["nfe_out_amount"]),
             ),
             ModelBreakdownOut(
                 label="NF-e Entrada (Peças e Combustível)",
-                count=len(nfe_in),
-                percentage=pct(len(nfe_in)),
-                total_amount=sum((Decimal(i.total_amount) for i in nfe_in), Decimal("0.00")),
+                count=nfe_in_count,
+                percentage=pct(nfe_in_count),
+                total_amount=Decimal(metrics["nfe_in_amount"]),
             ),
             ModelBreakdownOut(
                 label="NFS-e Serviços",
-                count=len(nfse),
-                percentage=pct(len(nfse)),
-                total_amount=sum((Decimal(i.total_amount) for i in nfse), Decimal("0.00")),
+                count=nfse_count,
+                percentage=pct(nfse_count),
+                total_amount=Decimal(metrics["nfse_amount"]),
             ),
         ]
 
         return ReportsSummaryOut(
             competence_month=competence_month.replace(day=1),
             unit_name=unit_name,
-            total_amount=total_amount,
+            total_amount=Decimal(metrics["total_amount"]),
             total_count=total_count,
-            inbound_amount=inbound_amount,
-            inbound_count=len(inbound),
-            outbound_amount=outbound_amount,
-            outbound_count=len(outbound),
+            inbound_amount=Decimal(metrics["inbound_amount"]),
+            inbound_count=int(metrics["inbound_count"]),
+            outbound_amount=Decimal(metrics["outbound_amount"]),
+            outbound_count=int(metrics["outbound_count"]),
             composition=composition,
         )
 
@@ -223,8 +217,8 @@ class ReportService:
             page_size=page_size,
         )
 
-    async def get_report_download(self, report_id: UUID) -> tuple[Path, str, str]:
-        report = await self.report_repo.get_by_id(report_id)
+    async def get_report_download(self, report_id: UUID, unit_id: UUID) -> tuple[Path, str, str]:
+        report = await self.report_repo.get_by_id(report_id, unit_id=unit_id)
         if not report:
             raise NotFoundException("Relatório não encontrado.")
         path = self.storage.get_file_path(report.storage_path)

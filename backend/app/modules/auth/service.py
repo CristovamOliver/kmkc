@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import smtplib
 from datetime import UTC, datetime, timedelta
@@ -157,14 +158,20 @@ class AuthService:
         await self.session.commit()
 
         reset_link = f"{self.settings.frontend_base_url.rstrip('/')}/redefinir-senha?token={raw_token}"
-        self._dispatch_reset_email(user.email, user.full_name, reset_link)
+        await self._dispatch_reset_email(user.email, user.full_name, reset_link)
 
-    def _dispatch_reset_email(self, to_email: str, full_name: str, reset_link: str) -> None:
+    async def _dispatch_reset_email(self, to_email: str, full_name: str, reset_link: str) -> None:
         if not self.settings.smtp_host:
-            logger.info(
-                "Password reset link generated (SMTP disabled in current environment)",
-                extra={"extra_data": {"email": to_email, "reset_link": reset_link}},
-            )
+            if self.settings.environment == "development" or self.settings.debug:
+                logger.info(
+                    "Password reset link generated (SMTP disabled in development)",
+                    extra={"extra_data": {"email": to_email, "reset_link": reset_link}},
+                )
+            else:
+                logger.warning(
+                    "SMTP not configured; password reset e-mail was not sent",
+                    extra={"extra_data": {"email": to_email}},
+                )
             return
 
         msg = EmailMessage()
@@ -178,6 +185,15 @@ class AuthService:
             f"{reset_link}\n\n"
             "Se você não solicitou esta alteração, ignore este e-mail."
         )
+        try:
+            await asyncio.to_thread(self._send_smtp_message, msg)
+        except Exception:
+            logger.exception(
+                "Failed to send password reset e-mail",
+                extra={"extra_data": {"email": to_email}},
+            )
+
+    def _send_smtp_message(self, msg: EmailMessage) -> None:
         with smtplib.SMTP(self.settings.smtp_host, self.settings.smtp_port, timeout=10) as smtp:
             if self.settings.smtp_use_tls:
                 smtp.starttls()

@@ -154,7 +154,7 @@ export function UploadInvoiceModal({ open, initialFile = null, onClose, onSucces
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
           <label className="flex flex-col gap-gutter-xs">
-            <span className="font-label text-label-md text-light-on-surface">Tipo de nota</span>
+            <span className="font-label text-label-md text-light-on-surface">Tipo de operação</span>
             <select
               value={operationType}
               onChange={(e) => setOperationType(e.target.value)}
@@ -231,8 +231,8 @@ export function UploadInvoiceModal({ open, initialFile = null, onClose, onSucces
               required
               value={totalAmount}
               onChange={(e) => setTotalAmount(e.target.value)}
-              placeholder="0.00"
-              className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md tabular-nums"
+              placeholder="0,00"
+              className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono tabular-nums"
             />
           </label>
 

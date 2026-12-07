@@ -3,7 +3,9 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from pydantic import ValidationError
 
+from app.core.config import Settings
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -50,3 +52,12 @@ def test_opaque_token_hash_deterministic() -> None:
     raw = generate_opaque_token()
     assert len(hash_token(raw)) == 64
     assert hash_token(raw) == hash_token(raw)
+
+
+def test_production_rejects_default_or_short_jwt_secret() -> None:
+    with pytest.raises(ValidationError):
+        Settings(environment="production")
+    with pytest.raises(ValidationError):
+        Settings(environment="production", jwt_secret_key="too-short")
+    prod = Settings(environment="production", jwt_secret_key="a" * 32)
+    assert prod.environment == "production"

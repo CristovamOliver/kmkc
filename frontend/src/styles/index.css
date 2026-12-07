@@ -2,6 +2,93 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --kmkc-success: 47 112 78;
+  --kmkc-success-container: 227 243 234;
+  --kmkc-on-success-container: 26 74 49;
+  --kmkc-warning: 156 94 40;
+  --kmkc-warning-container: 251 241 227;
+  --kmkc-on-warning-container: 110 62 20;
+
+  --kmkc-primary: 54 81 115;
+  --kmkc-on-primary: 255 255 255;
+  --kmkc-primary-container: 75 106 145;
+  --kmkc-on-primary-container: 230 238 248;
+
+  --kmkc-secondary: 182 91 91;
+  --kmkc-on-secondary: 255 255 255;
+  --kmkc-secondary-container: 247 230 230;
+  --kmkc-on-secondary-container: 110 45 45;
+
+  --kmkc-tertiary: 97 128 171;
+  --kmkc-tertiary-container: 228 237 249;
+  --kmkc-on-tertiary-container: 34 58 87;
+
+  --kmkc-error: 182 77 77;
+  --kmkc-error-container: 249 228 228;
+  --kmkc-on-error-container: 110 36 36;
+
+  --kmkc-background: 216 224 235;
+  --kmkc-surface: 230 236 244;
+  --kmkc-surface-dim: 199 210 226;
+  --kmkc-surface-bright: 220 228 240;
+  --kmkc-surface-container-lowest: 234 239 246;
+  --kmkc-surface-container-low: 223 230 240;
+  --kmkc-surface-container: 212 221 234;
+  --kmkc-surface-container-high: 201 212 228;
+  --kmkc-surface-container-highest: 190 203 223;
+  --kmkc-on-surface: 22 35 54;
+  --kmkc-surface-variant: 211 219 231;
+  --kmkc-on-surface-variant: 66 80 102;
+  --kmkc-outline: 110 124 146;
+  --kmkc-outline-variant: 180 193 212;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --kmkc-success: 94 194 138;
+  --kmkc-success-container: 22 58 43;
+  --kmkc-on-success-container: 168 235 196;
+  --kmkc-warning: 240 168 96;
+  --kmkc-warning-container: 64 42 20;
+  --kmkc-on-warning-container: 251 213 170;
+
+  /* Azul da logo + Vermelho em contraste */
+  --kmkc-primary: 78 130 201;
+  --kmkc-on-primary: 245 249 255;
+  --kmkc-primary-container: 35 71 122;
+  --kmkc-on-primary-container: 214 230 250;
+
+  --kmkc-secondary: 224 82 82;
+  --kmkc-on-secondary: 255 255 255;
+  --kmkc-secondary-container: 66 25 34;
+  --kmkc-on-secondary-container: 249 182 182;
+
+  --kmkc-tertiary: 123 164 222;
+  --kmkc-tertiary-container: 22 48 84;
+  --kmkc-on-tertiary-container: 205 224 248;
+
+  --kmkc-error: 235 94 94;
+  --kmkc-error-container: 69 24 31;
+  --kmkc-on-error-container: 252 194 194;
+
+  --kmkc-background: 7 19 36;
+  --kmkc-surface: 11 27 50;
+  --kmkc-surface-dim: 5 14 28;
+  --kmkc-surface-bright: 35 64 108;
+  --kmkc-surface-container-lowest: 14 34 62;
+  --kmkc-surface-container-low: 19 43 77;
+  --kmkc-surface-container: 24 53 94;
+  --kmkc-surface-container-high: 30 64 112;
+  --kmkc-surface-container-highest: 37 76 130;
+  --kmkc-on-surface: 234 241 251;
+  --kmkc-surface-variant: 26 51 87;
+  --kmkc-on-surface-variant: 158 179 209;
+  --kmkc-outline: 102 128 168;
+  --kmkc-outline-variant: 40 69 112;
+}
+
 .material-symbols-outlined {
   display: inline-block;
   width: 1em;

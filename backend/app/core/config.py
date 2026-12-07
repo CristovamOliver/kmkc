@@ -2,8 +2,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DEFAULT_JWT_SECRET = "change-me-in-production-min-32-chars-secret"
 
 
 class Settings(BaseSettings):
@@ -32,7 +34,7 @@ class Settings(BaseSettings):
     database_max_overflow: int = 20
 
     # Security / JWT
-    jwt_secret_key: str = Field(default="change-me-in-production-min-32-chars-secret")
+    jwt_secret_key: str = Field(default=_DEFAULT_JWT_SECRET)
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
@@ -64,6 +66,16 @@ class Settings(BaseSettings):
     seed_admin_name: str = "Lucas Oliveira"
     seed_admin_email: str = "lucas.oliveira@kmkctransportes.com.br"
     seed_admin_password: str = "Kmkc@2026!"
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        """Reject insecure default JWT secrets when running in production."""
+        if self.environment == "production":
+            if self.jwt_secret_key == _DEFAULT_JWT_SECRET or len(self.jwt_secret_key) < 32:
+                raise ValueError(
+                    "JWT_SECRET_KEY deve ser configurada com pelo menos 32 caracteres em produção."
+                )
+        return self
 
     @computed_field  # type: ignore[prop-decorator]
     @property
