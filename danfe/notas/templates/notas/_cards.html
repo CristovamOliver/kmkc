@@ -1,6 +1,0 @@
-<div class="grid grid-cols-4 gap-4">
-  {% include "notas/_card.html" with cor="green" icone="arrow-up" titulo="Total a Receber" valor=ent delta=d_ent sufixo="em relação à semana anterior" %}
-  {% include "notas/_card.html" with cor="red" icone="arrow-down" titulo="Total a Pagar" valor=sai delta=d_sai sufixo="em relação à semana anterior" invertido=True %}
-  {% include "notas/_card.html" with cor="blue" icone="file-text" titulo="Notas Recebidas" valor=d.n delta=d_n sufixo="" %}
-  {% include "notas/_card.html" with cor="orange" icone="clock" titulo="Pendentes" valor=d.pend delta=d_pend sufixo="em relação à semana anterior" invertido=True %}
-</div>
