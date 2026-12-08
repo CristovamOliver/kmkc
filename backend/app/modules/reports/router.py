@@ -6,11 +6,17 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_session
-from app.core.dependencies import get_current_user, require_permission
-from app.modules.reports.schemas import FiscalReportOut, ReportGenerateIn, ReportsSummaryOut
+from app.core.dependencies import get_current_user, require_admin, require_permission
+from app.modules.reports.schemas import (
+    FiscalReportOut,
+    ReportBulkDeleteIn,
+    ReportBulkDeleteOut,
+    ReportGenerateIn,
+    ReportsSummaryOut,
+)
 from app.modules.reports.service import ReportService
 from app.modules.users.models import User
-from app.shared.schemas import PaginatedResponse
+from app.shared.schemas import MessageResponse, PaginatedResponse
 
 router = APIRouter(prefix="/reports", tags=["Relatórios Fiscais"])
 
@@ -70,3 +76,24 @@ async def download_report(
         unit_id=current_user.unit_id,
     )
     return FileResponse(path=path, filename=filename, media_type=media_type)
+
+
+@router.post("/bulk-delete", response_model=ReportBulkDeleteOut)
+async def bulk_delete_reports(
+    payload: ReportBulkDeleteIn,
+    current_user: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> ReportBulkDeleteOut:
+    """Remove selected reports or clear the unit's report history (admin only)."""
+    return await ReportService(session).bulk_delete_reports(payload=payload, actor=current_user)
+
+
+@router.delete("/{report_id}", response_model=MessageResponse)
+async def delete_report(
+    report_id: UUID,
+    current_user: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> MessageResponse:
+    """Remove a single report from history and delete its stored file (admin only)."""
+    await ReportService(session).delete_report(report_id=report_id, actor=current_user)
+    return MessageResponse(message="Relatório removido do histórico com sucesso.")

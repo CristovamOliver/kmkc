@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../../store/AuthContext";
 import { getInitials } from "../../utils/formatters";
 import { BrandLogo } from "../ui/BrandLogo";
@@ -79,7 +79,14 @@ export function Sidebar({
             } px-1 py-1`}
           >
             <div className={collapsed ? "" : "flex-1 flex justify-center"}>
-              <BrandLogo compact={!collapsed} mini={collapsed} />
+              <Link
+                to="/dashboard"
+                aria-label="Ir para o Dashboard"
+                title="Ir para o Dashboard"
+                className="inline-flex rounded transition-opacity duration-state-change hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              >
+                <BrandLogo compact={!collapsed} mini={collapsed} />
+              </Link>
             </div>
             {onToggleCollapse ? (
               <button
@@ -147,7 +154,14 @@ export function Sidebar({
           <div className="w-72 h-full bg-light-surface-container-lowest/95 backdrop-blur-2xl border-r border-light-surface-bright shadow-xl flex flex-col justify-between">
             <div>
               <header className="flex items-center justify-between px-5 py-4 border-b border-light-outline-variant/40">
-                <h2 className="font-headline text-title-lg text-light-on-surface">KMKC Notas</h2>
+                <Link
+                  to="/dashboard"
+                  onClick={onCloseMobile}
+                  aria-label="Ir para o Dashboard"
+                  className="font-headline text-title-lg text-light-on-surface rounded transition-colors duration-state-change hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                >
+                  KMKC Notas
+                </Link>
                 <button
                   type="button"
                   onClick={onCloseMobile}

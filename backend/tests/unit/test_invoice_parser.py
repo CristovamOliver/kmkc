@@ -38,12 +38,23 @@ SAMPLE_NFE_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 def _build_danfe_pdf_bytes() -> bytes:
     buf = io.BytesIO()
     c = canvas.Canvas(buf)
+    c.drawString(
+        40,
+        800,
+        "RECEBEMOS DE AUTO PECAS MERIDIONAL LTDA OS PRODUTOS CONSTANTES DA NOTA FISCAL INDICADA AO LADO",
+    )
     c.drawString(40, 780, "DANFE - Documento Auxiliar da Nota Fiscal Eletronica")
     c.drawString(40, 760, "CHAVE DE ACESSO: 3526 1212 3456 7800 0190 5500 1000 0041 2810 2938 4756")
-    c.drawString(40, 740, "Emitente CNPJ: 12.345.678/0001-90")
-    c.drawString(40, 720, "Destinatario CNPJ: 09.876.543/0001-21")
-    c.drawString(40, 700, "Data Emissao: 04/12/2026")
-    c.drawString(40, 680, "VALOR TOTAL DA NOTA: R$ 3.480,00")
+    c.drawString(40, 740, "NATUREZA DA OPERACAO")
+    c.drawString(40, 725, "Venda de Mercadoria")
+    c.drawString(40, 710, "Emitente CNPJ: 12.345.678/0001-90")
+    c.drawString(40, 695, "DESTINATARIO / REMETENTE")
+    c.drawString(40, 680, "NOME / RAZAO SOCIAL")
+    c.drawString(40, 665, "KMKC TRANSPORTES & TURISMO LTDA")
+    c.drawString(40, 650, "Destinatario CNPJ: 09.876.543/0001-21")
+    c.drawString(40, 635, "DATA DA EMISSAO")
+    c.drawString(40, 620, "04/12/2026")
+    c.drawString(40, 600, "VALOR TOTAL DA NOTA: R$ 3.480,00")
     c.save()
     return buf.getvalue()
 
@@ -78,5 +89,9 @@ def test_parse_pdf_danfe_extracts_key_cnpj_and_amount() -> None:
     assert parsed.operation_type == "INBOUND"
     assert parsed.access_key == "35261212345678000190550010000041281029384756"
     assert parsed.issuer.document_number == "12345678000190"
+    assert parsed.issuer.legal_name == "AUTO PECAS MERIDIONAL LTDA"
+    assert parsed.recipient.legal_name == "KMKC TRANSPORTES & TURISMO LTDA"
+    assert parsed.operation_nature == "Venda de Mercadoria"
+    assert parsed.total_amount == Decimal("3480.00")
     assert parsed.recipient.document_number == "09876543000121"
     assert parsed.total_amount == Decimal("3480.00")

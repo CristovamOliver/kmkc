@@ -31,21 +31,35 @@ export function WeeklyVolumeChart({ data = [] }) {
 
       <div className="grid grid-cols-7 gap-gutter-sm sm:gap-gutter-md items-end h-52 pt-gutter-md border-b border-light-outline-variant/40 pb-2">
         {data.map((bucket) => {
-          const inHeight = Math.max(4, Math.round((bucket.inbound_count / maxVal) * 144));
-          const outHeight = Math.max(4, Math.round((bucket.outbound_count / maxVal) * 144));
+          const inHeight = Math.max(4, Math.round((bucket.inbound_count / maxVal) * 124));
+          const outHeight = Math.max(4, Math.round((bucket.outbound_count / maxVal) * 124));
           return (
             <div key={bucket.date} className="flex flex-col items-center gap-gutter-xs h-full justify-end">
               <div className="flex items-end gap-1.5 h-40">
-                <div
-                  className="w-3.5 sm:w-5 rounded-t bg-light-primary-container transition-all"
-                  style={{ height: `${bucket.inbound_count === 0 ? 4 : inHeight}px` }}
-                  title={`Entradas: ${bucket.inbound_count}`}
-                />
-                <div
-                  className="w-3.5 sm:w-5 rounded-t bg-light-secondary transition-all"
-                  style={{ height: `${bucket.outbound_count === 0 ? 4 : outHeight}px` }}
-                  title={`Saídas: ${bucket.outbound_count}`}
-                />
+                <div className="flex flex-col items-center gap-1">
+                  {bucket.inbound_count > 0 ? (
+                    <span className="font-mono text-[11px] leading-none text-light-on-surface-variant tabular-nums">
+                      {bucket.inbound_count}
+                    </span>
+                  ) : null}
+                  <div
+                    className="w-3.5 sm:w-5 rounded-t bg-light-primary-container transition-all"
+                    style={{ height: `${bucket.inbound_count === 0 ? 4 : inHeight}px` }}
+                    title={`Entradas: ${bucket.inbound_count}`}
+                  />
+                </div>
+                <div className="flex flex-col items-center gap-1">
+                  {bucket.outbound_count > 0 ? (
+                    <span className="font-mono text-[11px] leading-none text-light-on-surface-variant tabular-nums">
+                      {bucket.outbound_count}
+                    </span>
+                  ) : null}
+                  <div
+                    className="w-3.5 sm:w-5 rounded-t bg-light-secondary transition-all"
+                    style={{ height: `${bucket.outbound_count === 0 ? 4 : outHeight}px` }}
+                    title={`Saídas: ${bucket.outbound_count}`}
+                  />
+                </div>
               </div>
               <span className="font-label text-label-md text-light-on-surface-variant">
                 {bucket.day_label}

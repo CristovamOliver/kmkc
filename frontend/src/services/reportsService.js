@@ -19,4 +19,15 @@ export const reportsService = {
     });
     return response;
   },
+  async deleteReport(reportId) {
+    const { data } = await apiClient.delete(`/reports/${reportId}`);
+    return data;
+  },
+  async bulkDeleteReports({ reportIds = [], clearAll = false }) {
+    const { data } = await apiClient.post("/reports/bulk-delete", {
+      report_ids: reportIds,
+      clear_all: clearAll,
+    });
+    return data;
+  },
 };

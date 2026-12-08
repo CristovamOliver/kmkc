@@ -57,3 +57,17 @@ class FiscalReportOut(BaseModel):
     file_size_bytes: int
     generated_by_name: str
     created_at: datetime
+
+
+class ReportBulkDeleteIn(BaseModel):
+    """Payload to remove selected reports or clear the entire unit report history."""
+
+    report_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    clear_all: bool = False
+
+
+class ReportBulkDeleteOut(BaseModel):
+    """Summary returned after deleting one or more reports from history."""
+
+    deleted_count: int
+    message: str

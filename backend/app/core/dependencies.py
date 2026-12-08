@@ -51,3 +51,10 @@ def require_permission(permission_code: str) -> Callable[..., User]:
         return current_user
 
     return _dependency
+
+
+async def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Restrict an endpoint exclusively to system administrators."""
+    if current_user.role.code != "admin":
+        raise ForbiddenException("Apenas administradores do sistema podem executar esta ação.")
+    return current_user

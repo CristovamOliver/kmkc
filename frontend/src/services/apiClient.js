@@ -67,6 +67,9 @@ const apiClient = axios.create({
 let nextTaskSeq = 0;
 
 function classifyRequest(config) {
+  if (config._skipLoadingOverlay) {
+    return null;
+  }
   const url = config.url || "";
   const method = (config.method || "get").toLowerCase();
 
@@ -75,6 +78,9 @@ function classifyRequest(config) {
   }
   if (url.includes("/invoices/parse-preview")) {
     return { kind: "upload", label: "Analisando documento fiscal (PDF/XML)..." };
+  }
+  if (method === "post" && url === "/invoices/batch") {
+    return { kind: "upload", label: "Importando lote de documentos fiscais..." };
   }
   if (method === "post" && (url === "/invoices" || /\/invoices\/[^/]+\/files/.test(url))) {
     return { kind: "upload", label: "Importando documento fiscal..." };

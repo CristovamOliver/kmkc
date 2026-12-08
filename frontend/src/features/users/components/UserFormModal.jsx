@@ -70,7 +70,6 @@ export function UserFormModal({ open, editingUser, metadata, onClose, onSaved })
         const payload = {
           full_name: fullName.trim(),
           role_code: roleCode,
-          department_id: departmentId || null,
           permission_overrides: overrides,
         };
         if (password.trim()) payload.password = password;
@@ -132,22 +131,24 @@ export function UserFormModal({ open, editingUser, metadata, onClose, onSaved })
             />
           </label>
 
-          <label className="flex flex-col gap-gutter-xs">
-            <span className="font-label text-label-md text-light-on-surface">Departamento</span>
-            <select
-              value={departmentId}
-              onChange={(e) => setDepartmentId(e.target.value)}
-              className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
-            >
-              {(metadata?.departments || []).map((dept) => (
-                <option key={dept.id} value={dept.id}>
-                  {dept.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!isEditing ? (
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface">Departamento</span>
+              <select
+                value={departmentId}
+                onChange={(e) => setDepartmentId(e.target.value)}
+                className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+              >
+                {(metadata?.departments || []).map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
 
-          <label className="flex flex-col gap-gutter-xs">
+          <label className={`flex flex-col gap-gutter-xs ${isEditing ? "sm:col-span-2" : ""}`}>
             <span className="font-label text-label-md text-light-on-surface">
               Perfil de acesso
             </span>

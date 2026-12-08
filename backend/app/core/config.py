@@ -49,7 +49,8 @@ class Settings(BaseSettings):
 
     # Storage
     storage_base_dir: Path = Path("/app/storage")
-    max_upload_size_bytes: int = 10 * 1024 * 1024  # 10 MB
+    max_upload_size_bytes: int = 60 * 1024 * 1024  # 60 MB
+    max_batch_upload_files: int = 10
 
     # SMTP (optional; logs reset link in development when host is empty)
     smtp_host: str = ""

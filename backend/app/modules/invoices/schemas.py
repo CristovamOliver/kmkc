@@ -96,6 +96,63 @@ class InvoiceStatusUpdateIn(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+class InvoiceUpdateIn(BaseModel):
+    """Request to update editable fiscal metadata on an active invoice."""
+
+    fiscal_model: FiscalModel | None = None
+    operation_type: OperationType | None = None
+    invoice_number: str | None = Field(default=None, min_length=1, max_length=20)
+    series: str | None = Field(default=None, min_length=1, max_length=10)
+    issuer_document: str | None = Field(default=None, max_length=20)
+    issuer_name: str | None = Field(default=None, max_length=200)
+    recipient_document: str | None = Field(default=None, max_length=20)
+    recipient_name: str | None = Field(default=None, max_length=200)
+    access_key: str | None = Field(default=None, max_length=60)
+    issue_date: datetime | None = None
+    created_at: datetime | None = None
+    total_amount: Decimal | None = Field(default=None, ge=0)
+    operation_nature: str | None = Field(default=None, max_length=200)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class BatchInvoiceItemMetadataIn(BaseModel):
+    """Optional per-file overrides when uploading multiple invoices in a batch."""
+
+    operation_type: OperationType | None = None
+    fiscal_model: FiscalModel | None = None
+    invoice_number: str | None = None
+    series: str | None = None
+    issuer_document: str | None = None
+    issuer_name: str | None = None
+    recipient_document: str | None = None
+    recipient_name: str | None = None
+    access_key: str | None = None
+    issue_date: datetime | None = None
+    operation_nature: str | None = None
+    total_amount: Decimal | None = None
+    initial_status: Literal["PAID", "PENDING"] | None = None
+    notes: str | None = None
+
+
+class BatchInvoiceItemResultOut(BaseModel):
+    """Outcome for a single file inside a batch invoice upload."""
+
+    index: int
+    filename: str
+    success: bool
+    invoice: InvoiceDetailOut | None = None
+    error: str | None = None
+
+
+class BatchInvoiceUploadOut(BaseModel):
+    """Aggregated response for a multi-file invoice upload batch."""
+
+    total: int
+    succeeded: int
+    failed: int
+    results: list[BatchInvoiceItemResultOut]
+
+
 class DashboardKpiOut(BaseModel):
     """Operational KPIs for dashboard."""
 

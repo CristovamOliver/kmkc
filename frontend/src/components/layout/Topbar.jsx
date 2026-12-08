@@ -4,7 +4,13 @@ import { notificationsService } from "../../services/notificationsService";
 import { useTheme } from "../../store/ThemeContext";
 import { formatDateTimeBR } from "../../utils/formatters";
 
-export function Topbar({ onOpenMobileMenu, searchQuery, onSearchChange }) {
+export function Topbar({
+  onOpenMobileMenu,
+  searchQuery,
+  onSearchChange,
+  onSearchSubmit = null,
+  showSearch = true,
+}) {
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
   const [notifOpen, setNotifOpen] = useState(false);
@@ -44,6 +50,10 @@ export function Topbar({ onOpenMobileMenu, searchQuery, onSearchChange }) {
 
   const handleSubmitSearch = (e) => {
     e.preventDefault();
+    if (onSearchSubmit) {
+      onSearchSubmit(searchQuery?.trim() || "");
+      return;
+    }
     if (searchQuery?.trim()) {
       navigate(`/notas-fiscais?search=${encodeURIComponent(searchQuery.trim())}`);
     }
@@ -69,34 +79,36 @@ export function Topbar({ onOpenMobileMenu, searchQuery, onSearchChange }) {
 
   return (
     <header className="sticky top-0 z-20 flex items-center justify-between gap-gutter-md px-gutter-md sm:px-gutter-lg py-gutter-md bg-light-surface-container-lowest/65 backdrop-blur-xl border-b border-light-surface-bright/80">
-      <form onSubmit={handleSubmitSearch} className="flex items-center gap-gutter-sm flex-1 max-w-md">
+      <div className="flex items-center gap-gutter-sm flex-1 max-w-md">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Abrir menu"
-          className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface-container-lowest/80 border border-light-outline-variant/50 text-light-on-surface"
+          className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface-container-lowest/80 border border-light-outline-variant/50 text-light-on-surface shrink-0"
         >
           <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
             menu
           </span>
         </button>
-        <div className="relative flex items-center w-full">
-          <span
-            aria-hidden="true"
-            className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 pointer-events-none"
-          >
-            search
-          </span>
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            aria-label="Buscar notas fiscais"
-            placeholder="Buscar por número da nota, CNPJ ou emitente..."
-            className="w-full rounded bg-light-surface-container-lowest/80 border border-light-outline-variant/50 pl-9 pr-3 py-2 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant/70 focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
-          />
-        </div>
-      </form>
+        {showSearch ? (
+          <form onSubmit={handleSubmitSearch} className="relative flex items-center w-full">
+            <span
+              aria-hidden="true"
+              className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 pointer-events-none"
+            >
+              search
+            </span>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              aria-label="Buscar notas fiscais"
+              placeholder="Nome / Razão social ou CNPJ"
+              className="w-full rounded bg-light-surface-container-lowest/80 border border-light-outline-variant/50 pl-9 pr-3 py-2 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant/70 focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
+            />
+          </form>
+        ) : null}
+      </div>
 
       <div ref={notifContainerRef} className="relative flex items-center gap-gutter-sm">
         <button

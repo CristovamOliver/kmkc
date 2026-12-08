@@ -47,3 +47,21 @@ class ReportRepository:
         )
         items = list((await self.session.execute(stmt)).scalars().all())
         return items, total
+
+    async def list_by_ids(self, report_ids: list[UUID], unit_id: UUID) -> list[FiscalReport]:
+        if not report_ids:
+            return []
+        stmt = select(FiscalReport).where(
+            FiscalReport.unit_id == unit_id,
+            FiscalReport.id.in_(report_ids),
+        )
+        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def list_all_for_unit(self, unit_id: UUID) -> list[FiscalReport]:
+        stmt = select(FiscalReport).where(FiscalReport.unit_id == unit_id)
+        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def delete_many(self, reports: list[FiscalReport]) -> None:
+        for report in reports:
+            await self.session.delete(report)
+        await self.session.flush()

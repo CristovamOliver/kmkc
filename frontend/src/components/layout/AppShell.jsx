@@ -4,7 +4,13 @@ import { Topbar } from "./Topbar";
 
 const SIDEBAR_STORAGE_KEY = "kmkc_sidebar_collapsed";
 
-export function AppShell({ children, searchQuery = "", onSearchChange = () => {} }) {
+export function AppShell({
+  children,
+  searchQuery = "",
+  onSearchChange = () => {},
+  onSearchSubmit = null,
+  showSearch = true,
+}) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true"
@@ -41,6 +47,8 @@ export function AppShell({ children, searchQuery = "", onSearchChange = () => {}
           onOpenMobileMenu={() => setMobileOpen(true)}
           searchQuery={searchQuery}
           onSearchChange={onSearchChange}
+          onSearchSubmit={onSearchSubmit}
+          showSearch={showSearch}
         />
         <main className="flex-1 p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
           {children}

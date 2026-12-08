@@ -14,6 +14,8 @@ from app.modules.reports.repository import ReportRepository
 from app.modules.reports.schemas import (
     FiscalReportOut,
     ModelBreakdownOut,
+    ReportBulkDeleteIn,
+    ReportBulkDeleteOut,
     ReportGenerateIn,
     ReportsSummaryOut,
 )
@@ -76,32 +78,25 @@ class ReportService:
         )
 
         total_count = int(metrics["total_count"])
+        nfe_in_count = int(metrics["nfe_in_count"])
+        nfe_out_count = int(metrics["nfe_out_count"])
+        nfe_total = nfe_in_count + nfe_out_count
 
         def pct(count: int) -> float:
-            return round((count / total_count) * 100, 1) if total_count > 0 else 0.0
-
-        nfe_out_count = int(metrics["nfe_out_count"])
-        nfe_in_count = int(metrics["nfe_in_count"])
-        nfse_count = int(metrics["nfse_count"])
+            return round((count / nfe_total) * 100, 1) if nfe_total > 0 else 0.0
 
         composition = [
             ModelBreakdownOut(
-                label="NF-e Saída (Transporte e Fretamento)",
-                count=nfe_out_count,
-                percentage=pct(nfe_out_count),
-                total_amount=Decimal(metrics["nfe_out_amount"]),
-            ),
-            ModelBreakdownOut(
-                label="NF-e Entrada (Peças e Combustível)",
+                label="NF-e Entrada",
                 count=nfe_in_count,
                 percentage=pct(nfe_in_count),
                 total_amount=Decimal(metrics["nfe_in_amount"]),
             ),
             ModelBreakdownOut(
-                label="NFS-e Serviços",
-                count=nfse_count,
-                percentage=pct(nfse_count),
-                total_amount=Decimal(metrics["nfse_amount"]),
+                label="NF-e Saída",
+                count=nfe_out_count,
+                percentage=pct(nfe_out_count),
+                total_amount=Decimal(metrics["nfe_out_amount"]),
             ),
         ]
 
@@ -230,3 +225,43 @@ class ReportService:
         }
         safe_title = report.title.lower().replace(" ", "_")
         return path, f"{safe_title}_{report.competence_month.strftime('%Y_%m')}.{ext}", mime_map[ext]
+
+    async def delete_report(self, report_id: UUID, actor: User) -> None:
+        report = await self.report_repo.get_by_id(report_id, unit_id=actor.unit_id)
+        if not report:
+            raise NotFoundException("Relatório não encontrado.")
+        storage_path = report.storage_path
+        await self.report_repo.delete_many([report])
+        await self.session.commit()
+        self.storage.delete_if_exists(storage_path)
+
+    async def bulk_delete_reports(
+        self, payload: ReportBulkDeleteIn, actor: User
+    ) -> ReportBulkDeleteOut:
+        if not payload.clear_all and not payload.report_ids:
+            raise ValidationAppException("Selecione ao menos um relatório para excluir.")
+
+        if payload.clear_all:
+            targets = await self.report_repo.list_all_for_unit(unit_id=actor.unit_id)
+        else:
+            unique_ids = list(dict.fromkeys(payload.report_ids))
+            targets = await self.report_repo.list_by_ids(
+                report_ids=unique_ids, unit_id=actor.unit_id
+            )
+
+        storage_paths = [r.storage_path for r in targets]
+        deleted_count = len(targets)
+
+        if deleted_count > 0:
+            await self.report_repo.delete_many(targets)
+            await self.session.commit()
+            for sp in storage_paths:
+                self.storage.delete_if_exists(sp)
+
+        if deleted_count == 0:
+            msg = "Nenhum relatório encontrado para remoção."
+        elif deleted_count == 1:
+            msg = "1 relatório removido do histórico."
+        else:
+            msg = f"{deleted_count} relatórios removidos do histórico."
+        return ReportBulkDeleteOut(deleted_count=deleted_count, message=msg)

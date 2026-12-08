@@ -1,5 +1,5 @@
 import re
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -10,6 +10,8 @@ from sqlalchemy.orm import selectinload
 from app.modules.fiscal_parties.models import FiscalParty
 from app.modules.invoices.models import Invoice, InvoiceFile, InvoiceStatusHistory
 from app.modules.users.models import User
+
+BRT = timezone(timedelta(hours=-3))
 
 
 class InvoiceRepository:
@@ -157,8 +159,10 @@ class InvoiceRepository:
     async def get_dashboard_metrics(
         self, unit_id: UUID, week_start: date, week_end: date
     ) -> tuple[dict[str, int | Decimal], list[tuple[datetime, str]], list[Invoice]]:
-        week_start_dt = datetime.combine(week_start, time.min, tzinfo=UTC)
-        week_end_excl = datetime.combine(week_end + timedelta(days=1), time.min, tzinfo=UTC)
+        week_start_dt = datetime.combine(week_start, time.min, tzinfo=BRT).astimezone(UTC)
+        week_end_excl = datetime.combine(
+            week_end + timedelta(days=1), time.min, tzinfo=BRT
+        ).astimezone(UTC)
 
         kpi_stmt = select(
             func.coalesce(func.sum(case((Invoice.operation_type == "INBOUND", 1), else_=0)), 0).label("inbound_count"),
@@ -171,8 +175,8 @@ class InvoiceRepository:
                     case(
                         (
                             (Invoice.operation_type == "INBOUND")
-                            & (Invoice.issue_date >= week_start_dt)
-                            & (Invoice.issue_date < week_end_excl),
+                            & (Invoice.created_at >= week_start_dt)
+                            & (Invoice.created_at < week_end_excl),
                             1,
                         ),
                         else_=0,
@@ -202,11 +206,11 @@ class InvoiceRepository:
             "pending_amount": Decimal(kpi_row["pending_amount"]),
         }
 
-        week_stmt = select(Invoice.issue_date, Invoice.operation_type).where(
+        week_stmt = select(Invoice.created_at, Invoice.operation_type).where(
             Invoice.deleted_at.is_(None),
             Invoice.unit_id == unit_id,
-            Invoice.issue_date >= week_start_dt,
-            Invoice.issue_date < week_end_excl,
+            Invoice.created_at >= week_start_dt,
+            Invoice.created_at < week_end_excl,
         )
         week_rows = list((await self.session.execute(week_stmt)).all())
 
@@ -325,8 +329,8 @@ class InvoiceRepository:
 
 
 def compute_week_bounds(reference: date | None = None) -> tuple[date, date]:
-    """Return Monday..Sunday bounds for the reference date."""
-    ref = reference or datetime.now(UTC).date()
+    """Return Monday..Sunday bounds for the reference date in BRT (UTC-3)."""
+    ref = reference or datetime.now(BRT).date()
     start = ref - timedelta(days=ref.weekday())
     end = start + timedelta(days=6)
     return start, end

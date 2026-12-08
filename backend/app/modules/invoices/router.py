@@ -1,23 +1,29 @@
+import json
 from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.dependencies import get_current_user, require_permission
-from app.core.exceptions import ForbiddenException, ValidationAppException
+from app.core.exceptions import AppException, ForbiddenException, ValidationAppException
 from app.modules.invoices.schemas import (
+    BatchInvoiceItemMetadataIn,
+    BatchInvoiceItemResultOut,
+    BatchInvoiceUploadOut,
     DashboardOut,
     InvoiceDetailOut,
     InvoiceOut,
     InvoiceParsePreviewOut,
     InvoiceStatusUpdateIn,
+    InvoiceUpdateIn,
 )
-from app.modules.invoices.service import InvoiceService
+from app.modules.invoices.service import InvoiceService, UploadActorSnapshot, format_max_upload_mb
 from app.modules.users.models import User
 from app.modules.users.service import resolve_effective_permissions
 from app.shared.schemas import MessageResponse, PaginatedResponse
@@ -28,6 +34,7 @@ router = APIRouter(prefix="/invoices", tags=["Notas Fiscais"])
 async def _read_upload_bounded(file: UploadFile) -> bytes:
     """Read an uploaded file in chunks and reject payloads exceeding the max size before buffering."""
     max_bytes = get_settings().max_upload_size_bytes
+    max_mb = format_max_upload_mb(max_bytes)
     chunks: list[bytes] = []
     total = 0
     chunk_size = 64 * 1024
@@ -37,7 +44,7 @@ async def _read_upload_bounded(file: UploadFile) -> bytes:
             break
         total += len(chunk)
         if total > max_bytes:
-            raise ValidationAppException("O arquivo excede o limite máximo de 10 MB.")
+            raise ValidationAppException(f"O arquivo excede o limite máximo de {max_mb} MB.")
         chunks.append(chunk)
     return b"".join(chunks)
 
@@ -141,6 +148,84 @@ async def upload_and_create_invoice(
     )
 
 
+@router.post("/batch", response_model=BatchInvoiceUploadOut)
+async def upload_and_create_invoices_batch(
+    files: list[UploadFile] = File(...),
+    initial_status: str = Form(default="PENDING"),
+    items_metadata: str | None = Form(default=None),
+    current_user: User = Depends(require_permission("invoices:upload")),
+    session: AsyncSession = Depends(get_db_session),
+) -> BatchInvoiceUploadOut:
+    """Upload up to 10 PDF DANFE / XML files at once and return per-file outcomes."""
+    settings = get_settings()
+    if not files:
+        raise ValidationAppException("Selecione ao menos um arquivo PDF ou XML para envio.")
+    if len(files) > settings.max_batch_upload_files:
+        for upload in files:
+            await upload.close()
+        raise ValidationAppException(
+            f"É permitido enviar no máximo {settings.max_batch_upload_files} arquivos por vez."
+        )
+    if initial_status not in ("PAID", "PENDING"):
+        for upload in files:
+            await upload.close()
+        raise ValidationAppException("Status inicial inválido. Utilize Pendente ou Pago.")
+
+    parsed_metadata: list[BatchInvoiceItemMetadataIn | None] = [None] * len(files)
+    if items_metadata:
+        try:
+            raw_list = json.loads(items_metadata)
+            if not isinstance(raw_list, list) or len(raw_list) != len(files):
+                raise ValidationAppException(
+                    "Os metadados enviados não correspondem à quantidade de arquivos."
+                )
+            parsed_metadata = [
+                BatchInvoiceItemMetadataIn.model_validate(item or {}) for item in raw_list
+            ]
+        except ValidationAppException:
+            for upload in files:
+                await upload.close()
+            raise
+        except (json.JSONDecodeError, ValidationError) as exc:
+            for upload in files:
+                await upload.close()
+            raise ValidationAppException("Metadados de envio em lote inválidos.") from exc
+
+    service = InvoiceService(session)
+    actor_snapshot = UploadActorSnapshot.from_user(current_user)
+    results: list[BatchInvoiceItemResultOut] = []
+
+    for index, upload in enumerate(files):
+        filename = upload.filename or f"nota_{index + 1}.pdf"
+        try:
+            content = await _read_upload_bounded(upload)
+        except AppException as exc:
+            results.append(
+                BatchInvoiceItemResultOut(
+                    index=index,
+                    filename=filename,
+                    success=False,
+                    error=exc.message,
+                )
+            )
+            continue
+        finally:
+            await upload.close()
+
+        item_result = await service.process_batch_item(
+            index=index,
+            actor_snapshot=actor_snapshot,
+            filename=filename,
+            content_type=upload.content_type,
+            content=content,
+            default_initial_status=initial_status,
+            metadata=parsed_metadata[index],
+        )
+        results.append(item_result)
+
+    return service.build_batch_response(results)
+
+
 @router.post("/{invoice_id}/files", response_model=InvoiceDetailOut)
 async def attach_complementary_file(
     invoice_id: UUID,
@@ -168,6 +253,21 @@ async def get_invoice_detail(
     """Get full details and status audit history for an invoice."""
     return await InvoiceService(session).get_invoice_detail(
         invoice_id=invoice_id, unit_id=current_user.unit_id
+    )
+
+
+@router.patch("/{invoice_id}", response_model=InvoiceDetailOut)
+async def update_invoice(
+    invoice_id: UUID,
+    payload: InvoiceUpdateIn,
+    current_user: User = Depends(require_permission("invoices:upload")),
+    session: AsyncSession = Depends(get_db_session),
+) -> InvoiceDetailOut:
+    """Update editable fiscal metadata on an active invoice."""
+    return await InvoiceService(session).update_invoice(
+        invoice_id=invoice_id,
+        payload=payload,
+        actor=current_user,
     )
 
 
@@ -201,6 +301,24 @@ async def delete_invoice(
     """Logically archive an invoice while retaining audit trail."""
     await InvoiceService(session).soft_delete_invoice(invoice_id=invoice_id, actor=current_user)
     return MessageResponse(message="Nota fiscal arquivada com sucesso.")
+
+
+@router.get("/{invoice_id}/files/PDF/view")
+async def view_invoice_pdf(
+    invoice_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> FileResponse:
+    """Stream the stored PDF DANFE inline for browser viewing (unit-scoped)."""
+    path, original_name, mime_type = await InvoiceService(session).get_download_file(
+        invoice_id=invoice_id, file_type="PDF", unit_id=current_user.unit_id
+    )
+    return FileResponse(
+        path=path,
+        filename=original_name,
+        media_type=mime_type,
+        content_disposition_type="inline",
+    )
 
 
 @router.get("/{invoice_id}/files/{file_type}/download")

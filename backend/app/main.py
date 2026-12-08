@@ -10,7 +10,6 @@ from app.core.database import engine
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
 from app.modules.auth.router import router as auth_router
-from app.modules.fiscal_parties.router import router as fiscal_parties_router
 from app.modules.invoices.router import router as invoices_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.reports.router import router as reports_router
@@ -62,7 +61,6 @@ def create_app() -> FastAPI:
     api_prefix = settings.api_prefix
     app.include_router(auth_router, prefix=api_prefix)
     app.include_router(users_router, prefix=api_prefix)
-    app.include_router(fiscal_parties_router, prefix=api_prefix)
     app.include_router(invoices_router, prefix=api_prefix)
     app.include_router(reports_router, prefix=api_prefix)
     app.include_router(notifications_router, prefix=api_prefix)

@@ -1,26 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppShell } from "../../../components/layout/AppShell";
-import { InvoiceStatusBadge, OperationTypeBadge } from "../../../components/ui/Badge";
 import { GlassCard } from "../../../components/ui/GlassCard";
+import { useDebounce } from "../../../hooks/useDebounce";
 import { invoicesService } from "../../../services/invoicesService";
 import { extractErrorMessage } from "../../../services/apiClient";
 import { useAuth } from "../../../store/AuthContext";
-import { formatCurrencyBRL, formatDateBR } from "../../../utils/formatters";
+import { formatDateBR } from "../../../utils/formatters";
 import { InvoiceDetailModal } from "../../invoices/components/InvoiceDetailModal";
+import { InvoicesTable } from "../../invoices/components/InvoicesTable";
+import { PdfPreviewModal } from "../../invoices/components/PdfPreviewModal";
 import { UploadInvoiceModal } from "../../invoices/components/UploadInvoiceModal";
 import { WeeklyVolumeChart } from "../components/WeeklyVolumeChart";
 
 export function DashboardPage() {
   const { user, hasPermission } = useAuth();
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, 300);
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [searchResults, setSearchResults] = useState({ items: [], total: 0 });
+  const [searchLoading, setSearchLoading] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [droppedFile, setDroppedFile] = useState(null);
+  const [droppedFiles, setDroppedFiles] = useState([]);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState(null);
+  const [previewInvoice, setPreviewInvoice] = useState(null);
   const fileInputRef = useRef(null);
+  const resultsSectionRef = useRef(null);
+  const searchReqIdRef = useRef(0);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -35,13 +43,70 @@ export function DashboardPage() {
     }
   }, []);
 
+  const runSearch = useCallback(async (term) => {
+    const trimmed = term.trim();
+    const reqId = ++searchReqIdRef.current;
+    if (!trimmed) {
+      setSearchResults({ items: [], total: 0 });
+      setSearchLoading(false);
+      return;
+    }
+    setSearchLoading(true);
+    try {
+      const res = await invoicesService.listInvoices({
+        page: 1,
+        page_size: 20,
+        search: trimmed,
+      });
+      if (reqId === searchReqIdRef.current) {
+        setSearchResults({ items: res.items || [], total: res.total || 0 });
+      }
+    } catch (err) {
+      if (reqId === searchReqIdRef.current) {
+        setLoadError(extractErrorMessage(err));
+      }
+    } finally {
+      if (reqId === searchReqIdRef.current) {
+        setSearchLoading(false);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
 
-  const handleFilePicked = (file) => {
-    if (!file) return;
-    setDroppedFile(file);
+  useEffect(() => {
+    runSearch(debouncedSearch);
+  }, [debouncedSearch, runSearch]);
+
+  const handleRefreshAll = useCallback(() => {
+    loadDashboard();
+    if (search.trim()) {
+      runSearch(search);
+    }
+  }, [loadDashboard, runSearch, search]);
+
+  const handleSearchSubmit = useCallback(
+    (term) => {
+      runSearch(term);
+      if (term && resultsSectionRef.current) {
+        const prefersReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        resultsSectionRef.current.scrollIntoView({
+          behavior: prefersReduced ? "auto" : "smooth",
+          block: "start",
+        });
+      }
+    },
+    [runSearch]
+  );
+
+  const isSearching = Boolean(search.trim());
+
+  const handleFilesPicked = (fileList) => {
+    const picked = Array.from(fileList || []).filter(Boolean);
+    if (picked.length === 0) return;
+    setDroppedFiles(picked);
     setUploadOpen(true);
   };
 
@@ -57,7 +122,11 @@ export function DashboardPage() {
   const firstName = user?.full_name?.split(" ")[0] || "Usuário";
 
   return (
-    <AppShell searchQuery={search} onSearchChange={setSearch}>
+    <AppShell
+      searchQuery={search}
+      onSearchChange={setSearch}
+      onSearchSubmit={handleSearchSubmit}
+    >
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
         <div>
           <h1 className="font-headline text-headline-lg text-light-on-surface">
@@ -196,8 +265,8 @@ export function DashboardPage() {
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
-              if (hasPermission("invoices:upload") && e.dataTransfer.files?.[0]) {
-                handleFilePicked(e.dataTransfer.files[0]);
+              if (hasPermission("invoices:upload") && e.dataTransfer.files?.length) {
+                handleFilesPicked(e.dataTransfer.files);
               }
             }}
             className="flex-1 rounded border-2 border-dashed border-light-outline-variant/70 bg-light-surface-container-low/40 p-gutter-lg flex flex-col items-center justify-center text-center gap-gutter-sm"
@@ -208,18 +277,19 @@ export function DashboardPage() {
               </span>
             </span>
             <h2 className="font-headline text-title-lg text-light-on-surface">
-              Enviar Nota Fiscal
+              Enviar Notas Fiscais
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              Arraste um arquivo PDF DANFE ou XML para registrar no sistema.
+              Arraste até 10 arquivos PDF DANFE ou XML para registrar no sistema.
             </p>
             <input
               ref={fileInputRef}
               type="file"
+              multiple
               accept=".pdf,.xml,application/pdf,application/xml,text/xml"
               className="hidden"
               onChange={(e) => {
-                handleFilePicked(e.target.files?.[0]);
+                handleFilesPicked(e.target.files);
                 e.target.value = "";
               }}
             />
@@ -232,7 +302,7 @@ export function DashboardPage() {
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   upload_file
                 </span>
-                <span className="font-label text-label-lg">Selecionar arquivo</span>
+                <span className="font-label text-label-lg">Selecionar arquivos</span>
               </button>
             ) : (
               <span className="font-body text-body-sm text-light-on-surface-variant">
@@ -245,25 +315,45 @@ export function DashboardPage() {
               <span className="material-symbols-outlined text-[16px] text-success" aria-hidden="true">
                 check_circle
               </span>
-              <span>Suporta PDF DANFE e XML NF-e / NFS-e</span>
+              <span>PDF DANFE e XML até 60 MB por documento</span>
             </div>
             <div className="flex items-center gap-gutter-xs font-body text-body-sm">
               <span className="material-symbols-outlined text-[16px] text-success" aria-hidden="true">
                 verified
               </span>
-              <span>Leitura automática de chave de acesso</span>
+              <span>Até 10 arquivos por vez com leitura automática</span>
             </div>
           </footer>
         </GlassCard>
       </section>
 
-      <section className="flex flex-col gap-gutter-md">
-        <div className="flex items-center justify-between gap-gutter-md">
-          <h2 className="font-headline text-headline-md text-light-on-surface">
-            Últimas Notas Fiscais
-          </h2>
+      <section ref={resultsSectionRef} className="flex flex-col gap-gutter-md scroll-mt-24">
+        <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <h2 className="font-headline text-headline-md text-light-on-surface">
+              {isSearching
+                ? `Resultados da busca (${searchResults.total})`
+                : "Últimas Notas Fiscais"}
+            </h2>
+            {isSearching ? (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant/50 font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface transition-colors"
+              >
+                <span>&ldquo;{search.trim()}&rdquo;</span>
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            ) : null}
+          </div>
           <Link
-            to="/notas-fiscais"
+            to={
+              isSearching
+                ? `/notas-fiscais?search=${encodeURIComponent(search.trim())}`
+                : "/notas-fiscais"
+            }
             className="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-primary hover:underline"
           >
             <span>Ver todas</span>
@@ -273,83 +363,38 @@ export function DashboardPage() {
           </Link>
         </div>
 
-        <div className="w-full overflow-x-auto rounded-md bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-surface-bright shadow-sm">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-light-surface-container-low/60 border-b border-light-outline-variant/40">
-              <tr>
-                <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md">Emissão</th>
-                <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md">Emitente / Destinatário</th>
-                <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md">Número</th>
-                <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md">Tipo</th>
-                <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md">Status</th>
-                <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md text-right">Valor</th>
-                <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant/30">
-              {(dashboard?.recent_invoices || []).length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center font-body text-body-md text-light-on-surface-variant">
-                    Nenhuma nota fiscal registrada ainda. Envie um arquivo PDF ou XML acima.
-                  </td>
-                </tr>
-              ) : (
-                dashboard.recent_invoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-light-surface-container-low/50 transition-colors">
-                    <td className="px-4 py-3 font-body text-body-md tabular-nums">
-                      {formatDateBR(inv.issue_date)}
-                    </td>
-                    <td className="px-4 py-3 font-body text-body-md font-medium">
-                      {inv.operation_type === "INBOUND"
-                        ? inv.issuer.legal_name
-                        : inv.recipient?.legal_name || inv.issuer.legal_name}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-mono-sm tabular-nums">
-                      {inv.fiscal_model === "NFE" ? "NF-e" : "NFS-e"} {inv.invoice_number}
-                    </td>
-                    <td className="px-4 py-3">
-                      <OperationTypeBadge type={inv.operation_type} />
-                    </td>
-                    <td className="px-4 py-3">
-                      <InvoiceStatusBadge status={inv.status} />
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-mono-sm font-semibold tabular-nums">
-                      {formatCurrencyBRL(inv.total_amount)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedInvoiceId(inv.id)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant/60 text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md"
-                      >
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                          visibility
-                        </span>
-                        Visualizar
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <InvoicesTable
+          invoices={isSearching ? searchResults.items : dashboard?.recent_invoices || []}
+          loading={isSearching ? searchLoading : loading}
+          emptyMessage={
+            isSearching
+              ? `Nenhuma nota fiscal encontrada para "${search.trim()}".`
+              : "Nenhuma nota fiscal registrada ainda. Envie um arquivo PDF ou XML acima."
+          }
+          onEdit={(id) => setSelectedInvoiceId(id)}
+          onViewPdf={(inv) => setPreviewInvoice(inv)}
+        />
       </section>
 
       <UploadInvoiceModal
         open={uploadOpen}
-        initialFile={droppedFile}
+        initialFiles={droppedFiles}
         onClose={() => {
           setUploadOpen(false);
-          setDroppedFile(null);
+          setDroppedFiles([]);
         }}
-        onSuccess={loadDashboard}
+        onSuccess={handleRefreshAll}
       />
 
       <InvoiceDetailModal
         invoiceId={selectedInvoiceId}
         onClose={() => setSelectedInvoiceId(null)}
-        onUpdated={loadDashboard}
+        onUpdated={handleRefreshAll}
+      />
+
+      <PdfPreviewModal
+        invoice={previewInvoice}
+        onClose={() => setPreviewInvoice(null)}
       />
     </AppShell>
   );

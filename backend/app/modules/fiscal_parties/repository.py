@@ -37,12 +37,14 @@ class FiscalPartyRepository:
         state_registration: str | None = None,
         city: str | None = None,
         state: str | None = None,
+        overwrite_name: bool = False,
     ) -> FiscalParty:
         doc_type, doc_digits = normalize_document(raw_document)
         existing = await self.get_by_document(doc_digits)
         if existing:
-            if legal_name and existing.legal_name.startswith("Participante "):
-                existing.legal_name = legal_name[:200]
+            cleaned_name = legal_name.strip()[:200] if legal_name and legal_name.strip() else None
+            if cleaned_name and (overwrite_name or existing.legal_name.startswith("Participante ")):
+                existing.legal_name = cleaned_name
             if trade_name and not existing.trade_name:
                 existing.trade_name = trade_name[:150]
             if city and not existing.city:

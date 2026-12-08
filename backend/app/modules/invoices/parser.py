@@ -100,6 +100,116 @@ def _digits_only(raw: str | None) -> str:
     return re.sub(r"\D", "", raw or "")
 
 
+_INVALID_NAME_PREFIXES = (
+    "CNPJ",
+    "CPF",
+    "DATA ",
+    "ENDERE",
+    "BAIRRO",
+    "CEP",
+    "MUNIC",
+    "INSCRI",
+    "FONE",
+    "TELEFONE",
+    "DANFE",
+    "DOCUMENTO AUXILIAR",
+    "CHAVE DE ACESSO",
+    "PROTOCOLO",
+    "NATUREZA",
+    "DESTINAT",
+    "VALOR ",
+    "HORA ",
+)
+
+
+def _clean_party_name(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = re.sub(r"\s+", " ", raw).strip(" -:\t\r\n")
+    if len(cleaned) < 2 or len(cleaned) > 200:
+        return None
+    upper = cleaned.upper()
+    if any(upper.startswith(prefix) for prefix in _INVALID_NAME_PREFIXES):
+        return None
+    if re.fullmatch(r"[\d\.\-/\s]+", cleaned):
+        return None
+    return cleaned
+
+
+def _extract_pdf_issuer_name(text_content: str) -> str | None:
+    # 1. Canhoto padrão DANFE ("RECEBEMOS DE <RAZÃO SOCIAL> OS PRODUTOS...")
+    receipt_match = re.search(
+        r"RECEBEMOS\s+DE\s+(.{2,180}?)\s+OS\s+PRODUTOS(?:\s+E/OU\s+SERVI[ÇC]OS)?\s+CONSTANTES\s+DA\s+NOTA\s+FISCAL",
+        text_content,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if receipt_match:
+        name = _clean_party_name(receipt_match.group(1))
+        if name:
+            return name
+
+    # 2. Quadro "IDENTIFICAÇÃO DO EMITENTE"
+    ident_match = re.search(
+        r"IDENTIFICA[ÇC][ÃA]O\s+DO\s+EMITENTE\s*[:\-]?\s*\n\s*([^\n]+)",
+        text_content,
+        re.IGNORECASE,
+    )
+    if ident_match:
+        name = _clean_party_name(ident_match.group(1))
+        if name:
+            return name
+
+    # 3. Rótulo explícito ("Emitente:" / "Razão Social:")
+    explicit_match = re.search(
+        r"(?:RAZ[ÃA]O\s+SOCIAL\s+DO\s+EMITENTE|EMITENTE)\s*:\s*([^\n]+)",
+        text_content,
+        re.IGNORECASE,
+    )
+    if explicit_match:
+        name = _clean_party_name(explicit_match.group(1))
+        if name:
+            return name
+
+    return None
+
+
+def _extract_pdf_recipient_name(text_content: str) -> str | None:
+    # 1. Bloco "DESTINATÁRIO / REMETENTE" -> "NOME / RAZÃO SOCIAL"
+    dest_match = re.search(
+        r"DESTINAT[ÁA]RIO\s*/?\s*REMETENTE[\s\S]{0,120}?NOME\s*/?\s*RAZ[ÃA]O\s+SOCIAL\s*[:\-]?\s*\n\s*([^\n]+)",
+        text_content,
+        re.IGNORECASE,
+    )
+    if dest_match:
+        name = _clean_party_name(dest_match.group(1))
+        if name:
+            return name
+
+    # 2. Fallback no canhoto ("DESTINATÁRIO: <NOME> - <ENDEREÇO>")
+    receipt_dest = re.search(
+        r"DESTINAT[ÁA]RIO\s*:\s*([^\n\-]{2,160})",
+        text_content,
+        re.IGNORECASE,
+    )
+    if receipt_dest:
+        name = _clean_party_name(receipt_dest.group(1))
+        if name:
+            return name
+
+    return None
+
+
+def _extract_pdf_operation_nature(text_content: str) -> str | None:
+    nat_match = re.search(
+        r"NATUREZA\s+DA\s+OPERA[ÇC][ÃA]O\s*[:\-]?\s*\n\s*([^\n]+)",
+        text_content,
+        re.IGNORECASE,
+    )
+    if nat_match:
+        return _clean_party_name(nat_match.group(1))
+    return None
+
+
 def parse_xml_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvoiceData:
     """Safely parse Brazilian NF-e or NFS-e XML documents using defusedxml."""
     result = ParsedInvoiceData()
@@ -231,7 +341,10 @@ def parse_xml_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
         "series": result.series,
         "access_key": result.access_key,
         "issuer_document": result.issuer.document_number,
+        "issuer_name": result.issuer.legal_name,
         "recipient_document": result.recipient.document_number,
+        "recipient_name": result.recipient.legal_name,
+        "operation_nature": result.operation_nature,
         "total_amount": str(result.total_amount) if result.total_amount is not None else None,
     }
     return result
@@ -288,7 +401,7 @@ def parse_pdf_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
         if serie_match:
             result.series = serie_match.group(1)
 
-    # 4. CNPJs
+    # 4. CNPJs and Party Names (Emitente / Destinatário)
     cnpjs = [_digits_only(c) for c in re.findall(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}", text_content)]
     if cnpjs:
         if not result.issuer.document_number:
@@ -298,6 +411,10 @@ def parse_pdf_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
                 if cnpj != result.issuer.document_number:
                     result.recipient.document_number = cnpj
                     break
+
+    result.issuer.legal_name = _extract_pdf_issuer_name(text_content)
+    result.recipient.legal_name = _extract_pdf_recipient_name(text_content)
+    result.operation_nature = _extract_pdf_operation_nature(text_content)
 
     if own_cnpj:
         if result.issuer.document_number == own_cnpj:
@@ -316,8 +433,12 @@ def parse_pdf_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
     if amount_match:
         result.total_amount = _parse_decimal(amount_match.group(1))
 
-    # 6. Issue date (DD/MM/YYYY)
-    date_match = re.search(r"(\d{2}/\d{2}/\d{4})", text_content)
+    # 6. Issue date (prioritize explicit "DATA DA EMISSÃO", fallback to first DD/MM/YYYY)
+    date_match = re.search(
+        r"DATA\s+D[AE]\s+EMISS[ÃA]O[\s\S]{0,60}?(\d{2}/\d{2}/\d{4})",
+        text_content,
+        re.IGNORECASE,
+    ) or re.search(r"(\d{2}/\d{2}/\d{4})", text_content)
     if date_match:
         try:
             result.issue_date = datetime.strptime(date_match.group(1), "%d/%m/%Y").replace(tzinfo=UTC)
@@ -347,7 +468,10 @@ def parse_pdf_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
         "series": result.series,
         "access_key": result.access_key,
         "issuer_document": result.issuer.document_number,
+        "issuer_name": result.issuer.legal_name,
         "recipient_document": result.recipient.document_number,
+        "recipient_name": result.recipient.legal_name,
+        "operation_nature": result.operation_nature,
         "total_amount": str(result.total_amount) if result.total_amount is not None else None,
     }
     return result

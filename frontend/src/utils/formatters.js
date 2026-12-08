@@ -6,6 +6,12 @@ export function formatCurrencyBRL(value) {
   }).format(num);
 }
 
+export function calculateReceivableAmount(totalAmount, rate = 0.05) {
+  const num = Number(totalAmount || 0);
+  if (Number.isNaN(num)) return 0;
+  return Math.round(num * rate * 100) / 100;
+}
+
 export function formatDateBR(isoString) {
   if (!isoString) return "—";
   const d = new Date(isoString);
@@ -84,6 +90,14 @@ export function buildCompetenceOptions(count = 12) {
     });
   }
   return options;
+}
+
+export function formatFileSize(bytes) {
+  if (bytes === null || bytes === undefined || Number.isNaN(Number(bytes))) return "—";
+  const value = Number(bytes);
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1).replace(".", ",")} KB`;
+  return `${(value / (1024 * 1024)).toFixed(2).replace(".", ",")} MB`;
 }
 
 export function triggerBlobDownload(blob, filename) {

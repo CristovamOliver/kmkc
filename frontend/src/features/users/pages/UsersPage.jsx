@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "../../../components/layout/AppShell";
 import { Button } from "../../../components/ui/Button";
 import { GlassCard } from "../../../components/ui/GlassCard";
 import { Pagination } from "../../../components/ui/Pagination";
-import { useDebounce } from "../../../hooks/useDebounce";
 import { extractErrorMessage } from "../../../services/apiClient";
 import { usersService } from "../../../services/usersService";
 import { useAuth } from "../../../store/AuthContext";
@@ -13,8 +12,6 @@ import { UserFormModal } from "../components/UserFormModal";
 
 export function UsersPage() {
   const { user: currentUser } = useAuth();
-  const [search, setSearch] = useState("");
-  const debouncedSearch = useDebounce(search, 350);
 
   const [page, setPage] = useState(1);
   const pageSize = 10;
@@ -24,7 +21,6 @@ export function UsersPage() {
   const [usersPage, setUsersPage] = useState({ items: [], total: 0, page: 1, total_pages: 0 });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const prevSearchRef = useRef(debouncedSearch);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
@@ -40,7 +36,6 @@ export function UsersPage() {
         usersService.listUsers({
           page,
           page_size: pageSize,
-          search: debouncedSearch || undefined,
         }),
       ]);
       setMetadata(metaRes);
@@ -51,20 +46,14 @@ export function UsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch]);
+  }, [page]);
 
   useEffect(() => {
-    const searchChanged = prevSearchRef.current !== debouncedSearch;
-    prevSearchRef.current = debouncedSearch;
-    if (searchChanged && page !== 1) {
-      setPage(1);
-      return;
-    }
     loadUsers();
-  }, [loadUsers, page, debouncedSearch]);
+  }, [loadUsers]);
 
   return (
-    <AppShell searchQuery={search} onSearchChange={setSearch}>
+    <AppShell showSearch={false}>
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
         <div>
           <h1 className="font-headline text-headline-lg text-light-on-surface">
@@ -145,7 +134,7 @@ export function UsersPage() {
               <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md">Departamento</th>
               <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md">Último acesso</th>
               <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md">Status</th>
-              <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md text-right">Ações</th>
+              <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md text-center">Ações</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-light-outline-variant/30">
@@ -241,8 +230,8 @@ export function UsersPage() {
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-3 text-right">
-                  <div className="inline-flex items-center gap-gutter-xs">
+                <td className="px-4 py-3 text-center">
+                  <div className="inline-flex items-center justify-center gap-gutter-xs">
                     <button
                       type="button"
                       onClick={() => {
