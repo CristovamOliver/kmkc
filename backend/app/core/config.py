@@ -62,6 +62,12 @@ class Settings(BaseSettings):
     seed_admin_name: str = "Lucas Oliveira"
     seed_admin_username: str = "lucasoliveira"
     seed_admin_password: str = "Kmkc@2026!"
+    seed_super_admin_name: str = "Master"
+    seed_super_admin_username: str = "master"
+    seed_super_admin_password: str = "Master@2026!"
+
+    # Server & Docker monitoring (read-only socket proxy URL)
+    docker_proxy_url: str | None = None
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":

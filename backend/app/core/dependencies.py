@@ -47,6 +47,9 @@ def require_permission(permission_code: str) -> Callable[..., User]:
     """Dependency factory enforcing a specific granular permission."""
 
     async def _dependency(current_user: User = Depends(get_current_user)) -> User:
+        if current_user.role.code == "super_admin":
+            return current_user
+
         if current_user.role.code == "admin":
             # Admin always retains users:manage unless explicitly checked; resolve all effective perms
             effective = set(resolve_effective_permissions(current_user))
@@ -64,6 +67,13 @@ def require_permission(permission_code: str) -> Callable[..., User]:
 
 async def require_admin(current_user: User = Depends(get_current_user)) -> User:
     """Restrict an endpoint exclusively to system administrators."""
-    if current_user.role.code != "admin":
+    if current_user.role.code not in ("super_admin", "admin"):
         raise ForbiddenException("Apenas administradores do sistema podem executar esta ação.")
+    return current_user
+
+
+async def require_super_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Restrict an endpoint exclusively to super administrators."""
+    if current_user.role.code != "super_admin":
+        raise ForbiddenException("Apenas o Super Administrador pode acessar esta funcionalidade.")
     return current_user

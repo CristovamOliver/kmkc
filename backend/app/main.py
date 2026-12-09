@@ -13,6 +13,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.invoices.router import router as invoices_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.reports.router import router as reports_router
+from app.modules.system.router import router as system_router
 from app.modules.users.router import router as users_router
 
 
@@ -78,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(invoices_router, prefix=api_prefix)
     app.include_router(reports_router, prefix=api_prefix)
     app.include_router(notifications_router, prefix=api_prefix)
+    app.include_router(system_router, prefix=api_prefix)
 
     return app
 

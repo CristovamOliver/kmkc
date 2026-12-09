@@ -6,6 +6,11 @@ import { ProtectedRoute } from "./ProtectedRoute";
 const LoginPage = lazy(() =>
   import("../features/auth/pages/LoginPage").then((m) => ({ default: m.LoginPage }))
 );
+const ForceChangePasswordPage = lazy(() =>
+  import("../features/auth/pages/ForceChangePasswordPage").then((m) => ({
+    default: m.ForceChangePasswordPage,
+  }))
+);
 const DashboardPage = lazy(() =>
   import("../features/dashboard/pages/DashboardPage").then((m) => ({
     default: m.DashboardPage,
@@ -24,13 +29,20 @@ const ReportsPage = lazy(() =>
 const UsersPage = lazy(() =>
   import("../features/users/pages/UsersPage").then((m) => ({ default: m.UsersPage }))
 );
+const SystemMonitorPage = lazy(() =>
+  import("../features/system/pages/SystemMonitorPage").then((m) => ({
+    default: m.SystemMonitorPage,
+  }))
+);
 
 const ROUTE_LABELS = {
   "/login": "Carregando acesso...",
+  "/alterar-senha": "Carregando alteração de senha...",
   "/dashboard": "Carregando Dashboard...",
   "/notas-fiscais": "Carregando Notas Fiscais...",
   "/relatorios": "Carregando Relatórios Fiscais...",
   "/usuarios": "Carregando Usuários...",
+  "/monitoramento": "Carregando Monitoramento...",
 };
 
 function SuspenseFallback() {
@@ -72,6 +84,14 @@ export function AppRoutes() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route
+          path="/alterar-senha"
+          element={
+            <ProtectedRoute allowPasswordChange>
+              <ForceChangePasswordPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/dashboard"
           element={
             <ProtectedRoute>
@@ -100,6 +120,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute permission="users:manage">
               <UsersPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/monitoramento"
+          element={
+            <ProtectedRoute permission="system:monitor">
+              <SystemMonitorPage />
             </ProtectedRoute>
           }
         />

@@ -56,7 +56,10 @@ class UserRepository:
         role_code: str | None = None,
         is_active: bool | None = None,
     ) -> tuple[list[User], int]:
-        filters = [User.deleted_at.is_(None)]
+        filters = [
+            User.deleted_at.is_(None),
+            User.role_id.notin_(select(Role.id).where(Role.code == "super_admin")),
+        ]
         if unit_id is not None:
             filters.append(User.unit_id == unit_id)
         if search:
@@ -82,7 +85,11 @@ class UserRepository:
         return items, total
 
     async def get_summary(self, unit_id: UUID | None = None) -> tuple[int, int, int]:
-        base_filters = [User.deleted_at.is_(None), User.is_active.is_(True)]
+        base_filters = [
+            User.deleted_at.is_(None),
+            User.is_active.is_(True),
+            User.role_id.notin_(select(Role.id).where(Role.code == "super_admin")),
+        ]
         if unit_id is not None:
             base_filters.append(User.unit_id == unit_id)
 
@@ -127,6 +134,7 @@ class UserRepository:
     async def list_roles(self) -> list[Role]:
         stmt = (
             select(Role)
+            .where(Role.code != "super_admin")
             .options(selectinload(Role.role_permissions).selectinload(RolePermission.permission))
             .order_by(Role.name.asc())
         )
@@ -137,7 +145,11 @@ class UserRepository:
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def list_permissions(self) -> list[Permission]:
-        stmt = select(Permission).order_by(Permission.code.asc())
+        stmt = (
+            select(Permission)
+            .where(Permission.code != "system:monitor")
+            .order_by(Permission.code.asc())
+        )
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def list_units(self, unit_id: UUID | None = None) -> list[CompanyUnit]:

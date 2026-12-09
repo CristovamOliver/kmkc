@@ -73,12 +73,12 @@ class Department(Base):
 
 
 class Role(Base):
-    """Access profile (admin, user)."""
+    """Access profile (super_admin, admin, user)."""
 
     __tablename__ = "roles"
     __table_args__ = (
         UniqueConstraint("code", name="uq_roles_code"),
-        CheckConstraint("code IN ('admin', 'user')", name="code"),
+        CheckConstraint("code IN ('super_admin', 'admin', 'user')", name="code"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -163,6 +163,7 @@ class User(Base):
         nullable=False,
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow

@@ -6,6 +6,7 @@ from app.core.database import get_db_session
 from app.core.dependencies import get_current_user, oauth2_scheme
 from app.core.rate_limit import extract_client_ip, rate_limit
 from app.modules.auth.schemas import (
+    ChangePasswordRequest,
     LoginRequest,
     LogoutRequest,
     RefreshTokenRequest,
@@ -89,3 +90,17 @@ async def logout(
 async def get_me(current_user: User = Depends(get_current_user)) -> UserOut:
     """Return the authenticated user's profile and effective permissions."""
     return to_user_out(current_user)
+
+
+@router.post("/change-password", response_model=UserOut)
+async def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> UserOut:
+    """Change the authenticated user's password and clear must_change_password flag."""
+    return await AuthService(session).change_password(
+        user_id=current_user.id,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+    )

@@ -5,11 +5,12 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.exceptions import ForbiddenException, UnauthorizedException
+from app.core.exceptions import ForbiddenException, UnauthorizedException, ValidationAppException
 from app.core.security import (
     create_access_token,
     decode_access_token,
     generate_opaque_token,
+    hash_password,
     hash_token,
     revoke_access_token_jti,
     revoke_user_access_tokens,
@@ -166,3 +167,24 @@ class AuthService:
                 revoke_access_token_jti(str(payload["jti"]), float(payload["exp"]))
             except Exception:
                 pass
+
+    async def change_password(
+        self,
+        user_id: UUID,
+        current_password: str,
+        new_password: str,
+    ):
+        user = await self.user_repo.get_by_id(user_id)
+        if not user or not user.is_active:
+            raise UnauthorizedException("Usuário inativo ou não encontrado.")
+        if not verify_password(current_password, user.password_hash):
+            raise ValidationAppException("A senha atual informada está incorreta.")
+        if current_password == new_password:
+            raise ValidationAppException("A nova senha deve ser diferente da senha atual.")
+
+        user.password_hash = hash_password(new_password)
+        user.must_change_password = False
+        await self.session.commit()
+        refreshed = await self.user_repo.get_by_id(user.id)
+        assert refreshed is not None
+        return to_user_out(refreshed)

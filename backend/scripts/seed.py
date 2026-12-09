@@ -26,6 +26,7 @@ DEFAULT_PERMISSIONS = [
     ("invoices:update_status", "Atualizar status de pagamento", "Permite marcar notas como Pago ou Pendente"),
     ("invoices:cancel", "Cancelar notas fiscais registradas", "Permite cancelar notas fiscais com justificativa"),
     ("users:manage", "Gerenciar usuários e permissões", "Permite cadastrar, editar e desativar colaboradores"),
+    ("system:monitor", "Monitorar servidor, containers e métricas", "Permite acessar painel de infraestrutura, logs Docker e métricas globais"),
 ]
 
 DEFAULT_DEPARTMENTS = [
@@ -85,8 +86,9 @@ async def seed_initial_data(session: AsyncSession) -> None:
             await session.flush()
         dept_map[code] = dept
 
-    # 3. Roles (Administrador and Usuário)
+    # 3. Roles (Super Administrador, Administrador and Usuário)
     roles_spec = {
+        "super_admin": ("Super Administrador", "Acesso total ao portal, administração de usuários e monitoria do servidor"),
         "admin": ("Administrador", "Acesso integral ao portal fiscal e gerenciamento de usuários"),
         "user": ("Usuário", "Operador fiscal com envio, consulta e exportação de notas"),
     }
@@ -113,7 +115,8 @@ async def seed_initial_data(session: AsyncSession) -> None:
 
     # 5. Role default permissions
     role_defaults = {
-        "admin": list(perm_map.keys()),
+        "super_admin": list(perm_map.keys()),
+        "admin": [k for k in perm_map.keys() if k != "system:monitor"],
         "user": ["invoices:upload", "invoices:export", "invoices:update_status"],
     }
     for role_code, perm_codes in role_defaults.items():
@@ -150,6 +153,27 @@ async def seed_initial_data(session: AsyncSession) -> None:
         )
         session.add(admin_user)
         logger.info("Seeded initial admin user: %s", admin_username)
+
+    # 7. Initial Super Admin User (Master — must change password on first login)
+    master_username = settings.seed_super_admin_username.strip()
+    master_user = (
+        await session.execute(
+            select(User).where(func.lower(User.username) == master_username.lower())
+        )
+    ).scalar_one_or_none()
+    if not master_user:
+        master_user = User(
+            full_name=settings.seed_super_admin_name,
+            username=master_username,
+            password_hash=hash_password(settings.seed_super_admin_password),
+            role_id=role_map["super_admin"].id,
+            department_id=dept_map["DIRETORIA_FISCAL"].id,
+            unit_id=unit.id,
+            is_active=True,
+            must_change_password=True,
+        )
+        session.add(master_user)
+        logger.info("Seeded initial super admin user: %s", master_username)
 
     await session.commit()
     logger.info("Database seed completed successfully.")

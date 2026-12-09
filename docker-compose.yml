@@ -20,6 +20,20 @@ services:
     networks:
       - kmkc_internal
 
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: kmkc-docker-proxy-dev
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      INFO: 1
+      PING: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - kmkc_internal
+
   backend:
     build:
       context: ./backend
@@ -33,6 +47,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kmkc}:${POSTGRES_PASSWORD:-kmkc_dev_password_change_me}@postgres:5432/${POSTGRES_DB:-kmkc_notas}
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       RUN_SEED: ${RUN_SEED:-true}
+      DOCKER_PROXY_URL: http://docker-proxy:2375
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     ports:
       - "${BACKEND_PORT:-8000}:8000"

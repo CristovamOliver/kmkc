@@ -47,6 +47,7 @@ def to_user_out(user: User) -> UserOut:
         department=DepartmentOut.model_validate(user.department) if user.department else None,
         unit=CompanyUnitOut.model_validate(user.unit),
         is_active=user.is_active,
+        must_change_password=user.must_change_password,
         permissions=resolve_effective_permissions(user),
         last_login_at=user.last_login_at,
         created_at=user.created_at,
@@ -111,12 +112,16 @@ class UserService:
 
     async def get_user(self, user_id: UUID, unit_id: UUID) -> UserOut:
         user = await self.repo.get_by_id(user_id, unit_id=unit_id)
-        if not user:
+        if not user or user.role.code == "super_admin":
             raise NotFoundException("Usuário não encontrado.")
         return to_user_out(user)
 
     async def create_user(self, payload: UserCreate, actor: User) -> UserOut:
-        if payload.role_code == "admin" and actor.role.code != "admin":
+        if payload.role_code == "super_admin":
+            raise ForbiddenException("Não é permitido criar contas de Super Administrador.")
+        if any(o.permission_code == "system:monitor" for o in payload.permission_overrides):
+            raise ForbiddenException("Não é permitido atribuir a permissão system:monitor.")
+        if payload.role_code == "admin" and actor.role.code not in ("admin", "super_admin"):
             raise ForbiddenException(
                 "Apenas administradores do sistema podem criar contas de administrador."
             )
@@ -161,10 +166,10 @@ class UserService:
 
     async def update_user(self, user_id: UUID, payload: UserUpdate, actor: User) -> UserOut:
         user = await self.repo.get_by_id(user_id, unit_id=actor.unit_id)
-        if not user:
+        if not user or user.role.code == "super_admin":
             raise NotFoundException("Usuário não encontrado.")
 
-        if user.role.code == "admin" and actor.role.code != "admin":
+        if user.role.code == "admin" and actor.role.code not in ("admin", "super_admin"):
             raise ForbiddenException(
                 "Apenas administradores do sistema podem alterar contas de administrador."
             )
@@ -173,15 +178,17 @@ class UserService:
             user.full_name = payload.full_name.strip()
 
         if payload.role_code is not None:
-            if payload.role_code == "admin" and actor.role.code != "admin":
+            if payload.role_code == "super_admin":
+                raise ForbiddenException("Não é permitido atribuir o perfil de Super Administrador.")
+            if payload.role_code == "admin" and actor.role.code not in ("admin", "super_admin"):
                 raise ForbiddenException(
                     "Apenas administradores do sistema podem atribuir o perfil de administrador."
                 )
             role = await self.repo.get_role_by_code(payload.role_code)
             if not role:
                 raise ValidationAppException("Perfil de acesso inválido.")
-            if user.id == actor.id and role.code != "admin":
-                raise ValidationAppException("Você não pode rebaixar seu próprio perfil de administrador.")
+            if user.id == actor.id and role.code != actor.role.code:
+                raise ValidationAppException("Você não pode rebaixar seu próprio perfil de acesso.")
             user.role_id = role.id
 
         if payload.department_id is not None:
@@ -203,6 +210,8 @@ class UserService:
             should_revoke_sessions = True
 
         if payload.permission_overrides is not None:
+            if any(o.permission_code == "system:monitor" for o in payload.permission_overrides):
+                raise ForbiddenException("Não é permitido atribuir a permissão system:monitor.")
             perm_map = await self.repo.get_permissions_by_codes(
                 [o.permission_code for o in payload.permission_overrides]
             )
@@ -224,11 +233,11 @@ class UserService:
 
     async def deactivate_user(self, user_id: UUID, actor: User) -> UserOut:
         user = await self.repo.get_by_id(user_id, unit_id=actor.unit_id)
-        if not user:
+        if not user or user.role.code == "super_admin":
             raise NotFoundException("Usuário não encontrado.")
         if user.id == actor.id:
             raise ValidationAppException("Você não pode desativar sua própria conta.")
-        if user.role.code == "admin" and actor.role.code != "admin":
+        if user.role.code == "admin" and actor.role.code not in ("admin", "super_admin"):
             raise ForbiddenException(
                 "Apenas administradores do sistema podem desativar contas de administrador."
             )

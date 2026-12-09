@@ -1,5 +1,6 @@
 import { BrowserRouter } from "react-router-dom";
 import { PageProgressOverlay } from "./components/ui/PageProgressOverlay";
+import { PwaPrompts } from "./components/ui/PwaPrompts";
 import { ReportJobsToast } from "./components/ui/ReportJobsToast";
 import { AppRoutes } from "./routes/AppRoutes";
 import { AuthProvider } from "./store/AuthContext";
@@ -15,6 +16,7 @@ export default function App() {
             <PageProgressOverlay />
             <AppRoutes />
             <ReportJobsToast />
+            <PwaPrompts />
           </ReportJobsProvider>
         </AuthProvider>
       </ThemeProvider>

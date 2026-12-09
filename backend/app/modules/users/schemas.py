@@ -74,6 +74,7 @@ class UserOut(BaseModel):
     department: DepartmentOut | None = None
     unit: CompanyUnitOut
     is_active: bool
+    must_change_password: bool = False
     permissions: list[str]
     last_login_at: datetime | None = None
     created_at: datetime
@@ -85,7 +86,7 @@ class UserCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=150)
     username: str = Field(min_length=2, max_length=20)
     password: str = Field(min_length=8, max_length=128)
-    role_code: str = Field(pattern="^(admin|user)$")
+    role_code: str = Field(pattern="^(super_admin|admin|user)$")
     department_id: UUID | None = None
     permission_overrides: list[UserPermissionOverrideIn] = Field(default_factory=list)
 
@@ -101,7 +102,7 @@ class UserUpdate(BaseModel):
     """Payload to update user metadata, role, status, or permission overrides."""
 
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
-    role_code: str | None = Field(default=None, pattern="^(admin|user)$")
+    role_code: str | None = Field(default=None, pattern="^(super_admin|admin|user)$")
     department_id: UUID | None = None
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)

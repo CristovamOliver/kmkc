@@ -23,6 +23,12 @@ export function Sidebar({
       label: "Usuários",
       visible: hasPermission("users:manage"),
     },
+    {
+      to: "/monitoramento",
+      icon: "monitoring",
+      label: "Monitoramento",
+      visible: hasPermission("system:monitor"),
+    },
   ].filter((item) => item.visible);
 
   const handleLogout = async () => {

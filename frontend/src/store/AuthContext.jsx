@@ -70,6 +70,15 @@ export function AuthProvider({ children }) {
     [user]
   );
 
+  const changePassword = useCallback(async ({ currentPassword, newPassword }) => {
+    const updatedUser = await authService.changePassword({
+      currentPassword,
+      newPassword,
+    });
+    setUser(updatedUser);
+    return updatedUser;
+  }, []);
+
   const value = useMemo(
     () => ({
       user,
@@ -77,10 +86,11 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       login,
       logout,
+      changePassword,
       hasPermission,
       refreshUser: loadSession,
     }),
-    [user, loading, login, logout, hasPermission, loadSession]
+    [user, loading, login, logout, changePassword, hasPermission, loadSession]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
