@@ -6,10 +6,35 @@ export function formatCurrencyBRL(value) {
   }).format(num);
 }
 
-export function calculateReceivableAmount(totalAmount, rate = 0.05) {
+export const DEFAULT_RECEIVABLE_PERCENTAGE = 5;
+
+export function parsePercentageInput(value) {
+  const raw = String(value ?? "")
+    .trim()
+    .replace(/%/g, "")
+    .replace(",", ".");
+  if (!raw) return null;
+  const num = Number(raw);
+  if (Number.isNaN(num) || !Number.isFinite(num) || num < 0 || num > 100) return null;
+  return Math.round(num * 100) / 100;
+}
+
+export function formatPercentageInput(value) {
+  const parsed = parsePercentageInput(value);
+  const num = parsed === null ? DEFAULT_RECEIVABLE_PERCENTAGE : parsed;
+  if (Number.isInteger(num)) return String(num);
+  return String(num).replace(".", ",");
+}
+
+export function formatPercentageBR(value) {
+  return `${formatPercentageInput(value)}%`;
+}
+
+export function calculateReceivableAmount(totalAmount, percentage = DEFAULT_RECEIVABLE_PERCENTAGE) {
   const num = Number(totalAmount || 0);
-  if (Number.isNaN(num)) return 0;
-  return Math.round(num * rate * 100) / 100;
+  const pct = parsePercentageInput(percentage);
+  if (Number.isNaN(num) || pct === null) return 0;
+  return Math.round(num * (pct / 100) * 100) / 100;
 }
 
 export function formatDateBR(isoString) {

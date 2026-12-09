@@ -26,7 +26,7 @@ export function InvoicesPage() {
   const [competenceMonth, setCompetenceMonth] = useState("");
 
   const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const pageSize = 20;
 
   const [data, setData] = useState({ items: [], total: 0, page: 1, total_pages: 0 });
   const [loading, setLoading] = useState(true);
@@ -92,6 +92,28 @@ export function InvoicesPage() {
     }
     loadInvoices();
   }, [loadInvoices, page, operationType, statusFilter, competenceMonth, debouncedSearch]);
+
+  const handleUpdateReceivablePercentage = useCallback(async (invoice, percentage) => {
+    setLoadError("");
+    try {
+      const updated = await invoicesService.updateInvoice(
+        invoice.id,
+        { receivable_percentage: percentage },
+        { skipOverlay: true }
+      );
+      setData((prev) => ({
+        ...prev,
+        items: (prev.items || []).map((it) =>
+          it.id === invoice.id
+            ? { ...it, receivable_percentage: updated.receivable_percentage }
+            : it
+        ),
+      }));
+    } catch (err) {
+      setLoadError(extractErrorMessage(err));
+      throw err;
+    }
+  }, []);
 
   return (
     <AppShell searchQuery={search} onSearchChange={setSearch}>
@@ -185,6 +207,7 @@ export function InvoicesPage() {
           emptyMessage="Nenhuma nota fiscal encontrada com os filtros selecionados."
           onEdit={(id) => setSelectedInvoiceId(id)}
           onViewPdf={(inv) => setPreviewInvoice(inv)}
+          onUpdateReceivablePercentage={handleUpdateReceivablePercentage}
           footer={
             <Pagination
               page={data.page}

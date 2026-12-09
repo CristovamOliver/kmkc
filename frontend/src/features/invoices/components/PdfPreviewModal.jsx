@@ -76,7 +76,7 @@ export function PdfPreviewModal({ invoice, onClose }) {
     <Modal
       open={Boolean(invoice)}
       onClose={onClose}
-      maxWidth="max-w-5xl"
+      maxWidth="max-w-6xl"
       title={title}
       subtitle={partyName || "Documento auxiliar da nota fiscal (PDF)"}
     >

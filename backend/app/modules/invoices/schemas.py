@@ -52,6 +52,7 @@ class InvoiceOut(BaseModel):
     competence_month: date
     operation_nature: str | None = None
     total_amount: Decimal
+    receivable_percentage: Decimal = Decimal("5.00")
     notes: str | None = None
     paid_at: datetime | None = None
     cancelled_at: datetime | None = None
@@ -111,6 +112,7 @@ class InvoiceUpdateIn(BaseModel):
     issue_date: datetime | None = None
     created_at: datetime | None = None
     total_amount: Decimal | None = Field(default=None, ge=0)
+    receivable_percentage: Decimal | None = Field(default=None, ge=0, le=100)
     operation_nature: str | None = Field(default=None, max_length=200)
     notes: str | None = Field(default=None, max_length=2000)
 
@@ -130,6 +132,7 @@ class BatchInvoiceItemMetadataIn(BaseModel):
     issue_date: datetime | None = None
     operation_nature: str | None = None
     total_amount: Decimal | None = None
+    receivable_percentage: Decimal | None = Field(default=None, ge=0, le=100)
     initial_status: Literal["PAID", "PENDING"] | None = None
     notes: str | None = None
 

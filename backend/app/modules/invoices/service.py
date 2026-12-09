@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from uuid import UUID
 
@@ -88,6 +88,18 @@ def _detect_file_type(filename: str, content_type: str | None, content: bytes | 
     return file_type
 
 
+DEFAULT_RECEIVABLE_PERCENTAGE = Decimal("5.00")
+
+
+def _normalize_receivable_percentage(value: Decimal | None) -> Decimal:
+    if value is None:
+        return DEFAULT_RECEIVABLE_PERCENTAGE
+    pct = Decimal(value)
+    if pct < Decimal("0") or pct > Decimal("100"):
+        raise ValidationAppException("A porcentagem de valor a receber deve estar entre 0% e 100%.")
+    return pct.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _to_invoice_out(inv: Invoice) -> InvoiceOut:
     return InvoiceOut(
         id=inv.id,
@@ -102,6 +114,11 @@ def _to_invoice_out(inv: Invoice) -> InvoiceOut:
         competence_month=inv.competence_month,
         operation_nature=inv.operation_nature,
         total_amount=inv.total_amount,
+        receivable_percentage=(
+            inv.receivable_percentage
+            if inv.receivable_percentage is not None
+            else DEFAULT_RECEIVABLE_PERCENTAGE
+        ),
         notes=inv.notes,
         paid_at=inv.paid_at,
         cancelled_at=inv.cancelled_at,
@@ -190,6 +207,7 @@ class InvoiceService:
         issue_date: datetime | None = None,
         operation_nature: str | None = None,
         total_amount: Decimal | None = None,
+        receivable_percentage: Decimal | None = None,
         initial_status: str = "PENDING",
         notes: str | None = None,
     ) -> InvoiceDetailOut:
@@ -240,6 +258,8 @@ class InvoiceService:
             raise ValidationAppException(
                 "Não foi possível identificar o valor total da nota. Informe manualmente."
             )
+
+        final_receivable_pct = _normalize_receivable_percentage(receivable_percentage)
 
         final_access_key = (access_key or parsed.access_key or "").strip() or None
         if final_access_key and (not final_access_key.isdigit() or len(final_access_key) != 44):
@@ -306,6 +326,7 @@ class InvoiceService:
                 competence_month=competence,
                 operation_nature=(operation_nature or parsed.operation_nature or None),
                 total_amount=final_amount,
+                receivable_percentage=final_receivable_pct,
                 notes=notes,
                 paid_at=now if initial_status == "PAID" else None,
             )
@@ -368,10 +389,16 @@ class InvoiceService:
         content_type: str | None,
         content: bytes,
         default_initial_status: str = "PENDING",
+        default_receivable_percentage: Decimal | None = None,
         metadata: BatchInvoiceItemMetadataIn | None = None,
     ) -> BatchInvoiceItemResultOut:
         """Process one item of a multi-file upload batch with isolated rollback on error."""
         meta = metadata or BatchInvoiceItemMetadataIn()
+        item_receivable_pct = (
+            meta.receivable_percentage
+            if meta.receivable_percentage is not None
+            else default_receivable_percentage
+        )
         try:
             invoice = await self.create_from_upload(
                 actor=actor_snapshot,
@@ -390,6 +417,7 @@ class InvoiceService:
                 issue_date=meta.issue_date,
                 operation_nature=meta.operation_nature,
                 total_amount=meta.total_amount,
+                receivable_percentage=item_receivable_pct,
                 initial_status=meta.initial_status or default_initial_status,
                 notes=meta.notes,
             )
@@ -639,6 +667,11 @@ class InvoiceService:
 
         if "total_amount" in fields_set and payload.total_amount is not None:
             inv.total_amount = payload.total_amount
+
+        if "receivable_percentage" in fields_set and payload.receivable_percentage is not None:
+            inv.receivable_percentage = _normalize_receivable_percentage(
+                payload.receivable_percentage
+            )
 
         if "operation_nature" in fields_set:
             inv.operation_nature = (

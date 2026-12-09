@@ -46,8 +46,10 @@ export const invoicesService = {
     });
     return data;
   },
-  async updateInvoice(invoiceId, payload) {
-    const { data } = await apiClient.patch(`/invoices/${invoiceId}`, payload);
+  async updateInvoice(invoiceId, payload, { skipOverlay = false } = {}) {
+    const { data } = await apiClient.patch(`/invoices/${invoiceId}`, payload, {
+      _skipLoadingOverlay: skipOverlay,
+    });
     return data;
   },
   async updateStatus(invoiceId, { status, reason }) {

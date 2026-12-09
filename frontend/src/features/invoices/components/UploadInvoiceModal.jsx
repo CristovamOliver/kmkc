@@ -9,11 +9,22 @@ import {
   MAX_UPLOAD_SIZE_MB,
   invoicesService,
 } from "../../../services/invoicesService";
-import { formatCurrencyBRL, formatFileSize } from "../../../utils/formatters";
+import {
+  DEFAULT_RECEIVABLE_PERCENTAGE,
+  calculateReceivableAmount,
+  formatCurrencyBRL,
+  formatFileSize,
+  formatPercentageBR,
+  formatPercentageInput,
+  parsePercentageInput,
+} from "../../../utils/formatters";
 
 const SUPPORTED_EXTENSIONS = [".pdf", ".xml"];
 
-function createDefaultFields(initialStatus = "PENDING") {
+function createDefaultFields(
+  initialStatus = "PENDING",
+  receivablePercentage = formatPercentageInput(DEFAULT_RECEIVABLE_PERCENTAGE)
+) {
   return {
     operationType: "INBOUND",
     fiscalModel: "NFE",
@@ -23,6 +34,7 @@ function createDefaultFields(initialStatus = "PENDING") {
     issuerName: "",
     accessKey: "",
     totalAmount: "",
+    receivablePercentage,
     operationNature: "",
     initialStatus,
   };
@@ -41,6 +53,7 @@ function isItemComplete(fields) {
   if (!fields.invoiceNumber.trim()) return false;
   const normalized = normalizeAmount(fields.totalAmount);
   if (!normalized || Number.isNaN(Number(normalized)) || Number(normalized) < 0) return false;
+  if (parsePercentageInput(fields.receivablePercentage) === null) return false;
   if (fields.operationType !== "OUTBOUND" && !fields.issuerDocument.replace(/\D/g, "")) {
     return false;
   }
@@ -64,9 +77,17 @@ function fileSignature(file) {
 }
 
 function InvoiceFieldsForm({ fields, onChange, disabled = false, required = false }) {
+  const normalizedAmount = normalizeAmount(fields.totalAmount);
+  const amountNum = normalizedAmount ? Number(normalizedAmount) : NaN;
+  const parsedPct = parsePercentageInput(fields.receivablePercentage);
+  const previewReceivable =
+    !Number.isNaN(amountNum) && amountNum >= 0 && parsedPct !== null
+      ? calculateReceivableAmount(amountNum, parsedPct)
+      : null;
+
   return (
     <div className="flex flex-col gap-gutter-md">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
         <label className="flex flex-col gap-gutter-xs">
           <span className="font-label text-label-md text-light-on-surface">Tipo de operação</span>
           <select
@@ -90,6 +111,19 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
           >
             <option value="NFE">NF-e</option>
             <option value="NFSE">NFS-e</option>
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-md text-light-on-surface">Status inicial</span>
+          <select
+            value={fields.initialStatus}
+            disabled={disabled}
+            onChange={(e) => onChange({ initialStatus: e.target.value })}
+            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
+          >
+            <option value="PENDING">Pendente</option>
+            <option value="PAID">Pago</option>
           </select>
         </label>
 
@@ -120,6 +154,19 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
         </label>
 
         <label className="flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-md text-light-on-surface">Valor Total (R$)</span>
+          <input
+            type="text"
+            required={required}
+            disabled={disabled}
+            value={fields.totalAmount}
+            onChange={(e) => onChange({ totalAmount: e.target.value })}
+            placeholder="0,00"
+            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono tabular-nums disabled:opacity-60"
+          />
+        </label>
+
+        <label className="flex flex-col gap-gutter-xs">
           <span className="font-label text-label-md text-light-on-surface">CNPJ/CPF Emitente</span>
           <input
             type="text"
@@ -145,57 +192,63 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
         </label>
 
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface">Valor Total (R$)</span>
+          <span className="font-label text-label-md text-light-on-surface">
+            Valor a receber (%)
+          </span>
+          <div className="relative flex items-center">
+            <input
+              type="text"
+              inputMode="decimal"
+              required={required}
+              disabled={disabled}
+              value={fields.receivablePercentage}
+              onChange={(e) => onChange({ receivablePercentage: e.target.value })}
+              placeholder="5"
+              className="w-full rounded bg-light-surface-container-lowest border border-light-outline-variant/70 pl-3 pr-8 py-2 text-body-md font-mono tabular-nums disabled:opacity-60"
+            />
+            <span className="pointer-events-none absolute right-3 font-mono text-body-sm text-light-on-surface-variant">
+              %
+            </span>
+          </div>
+          {previewReceivable !== null ? (
+            <span className="font-mono text-label-sm text-light-primary tabular-nums">
+              Valor a receber: {formatCurrencyBRL(previewReceivable)}
+            </span>
+          ) : parsedPct === null ? (
+            <span className="font-body text-label-sm text-light-error">
+              Informe um percentual entre 0% e 100%.
+            </span>
+          ) : null}
+        </label>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+        <label className="flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-md text-light-on-surface">
+            Chave de Acesso (44 dígitos, opcional para NFS-e)
+          </span>
           <input
             type="text"
-            required={required}
             disabled={disabled}
-            value={fields.totalAmount}
-            onChange={(e) => onChange({ totalAmount: e.target.value })}
-            placeholder="0,00"
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono tabular-nums disabled:opacity-60"
+            value={fields.accessKey}
+            onChange={(e) => onChange({ accessKey: e.target.value })}
+            placeholder="35261212345678000190550010000041281029384756"
+            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-mono-sm font-mono disabled:opacity-60"
           />
         </label>
 
         <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface">Status inicial</span>
-          <select
-            value={fields.initialStatus}
+          <span className="font-label text-label-md text-light-on-surface">Natureza da Operação</span>
+          <input
+            type="text"
             disabled={disabled}
-            onChange={(e) => onChange({ initialStatus: e.target.value })}
+            value={fields.operationNature}
+            onChange={(e) => onChange({ operationNature: e.target.value })}
+            placeholder="Ex.: Compra para manutenção de frota"
             className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
-          >
-            <option value="PENDING">Pendente</option>
-            <option value="PAID">Pago</option>
-          </select>
+          />
         </label>
       </div>
-
-      <label className="flex flex-col gap-gutter-xs">
-        <span className="font-label text-label-md text-light-on-surface">
-          Chave de Acesso (44 dígitos, opcional para NFS-e)
-        </span>
-        <input
-          type="text"
-          disabled={disabled}
-          value={fields.accessKey}
-          onChange={(e) => onChange({ accessKey: e.target.value })}
-          placeholder="35261212345678000190550010000041281029384756"
-          className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-mono-sm font-mono disabled:opacity-60"
-        />
-      </label>
-
-      <label className="flex flex-col gap-gutter-xs">
-        <span className="font-label text-label-md text-light-on-surface">Natureza da Operação</span>
-        <input
-          type="text"
-          disabled={disabled}
-          value={fields.operationNature}
-          onChange={(e) => onChange({ operationNature: e.target.value })}
-          placeholder="Ex.: Compra para manutenção de frota"
-          className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
-        />
-      </label>
     </div>
   );
 }
@@ -239,6 +292,9 @@ export function UploadInvoiceModal({
   const { loading, error, setError, run } = useAsyncAction();
   const [items, setItems] = useState([]);
   const [globalStatus, setGlobalStatus] = useState("PENDING");
+  const [globalReceivablePct, setGlobalReceivablePct] = useState(
+    formatPercentageInput(DEFAULT_RECEIVABLE_PERCENTAGE)
+  );
   const [warning, setWarning] = useState("");
   const [batchSummary, setBatchSummary] = useState("");
   const [isDragging, setIsDragging] = useState(false);
@@ -248,6 +304,7 @@ export function UploadInvoiceModal({
   const itemSeqRef = useRef(0);
   const itemsRef = useRef([]);
   const globalStatusRef = useRef(globalStatus);
+  const globalReceivablePctRef = useRef(globalReceivablePct);
 
   useEffect(() => {
     itemsRef.current = items;
@@ -257,11 +314,16 @@ export function UploadInvoiceModal({
     globalStatusRef.current = globalStatus;
   }, [globalStatus]);
 
+  useEffect(() => {
+    globalReceivablePctRef.current = globalReceivablePct;
+  }, [globalReceivablePct]);
+
   const resetModalState = useCallback(() => {
     sessionIdRef.current += 1;
     setItems([]);
     itemsRef.current = [];
     setGlobalStatus("PENDING");
+    setGlobalReceivablePct(formatPercentageInput(DEFAULT_RECEIVABLE_PERCENTAGE));
     setWarning("");
     setBatchSummary("");
     setError("");
@@ -398,7 +460,7 @@ export function UploadInvoiceModal({
             extractionNote: "",
             error: "Formato não suportado. Envie apenas PDF ou XML.",
             expanded: false,
-            fields: createDefaultFields(globalStatusRef.current),
+            fields: createDefaultFields(globalStatusRef.current, globalReceivablePctRef.current),
           };
         }
         if (file.size > MAX_UPLOAD_SIZE_BYTES) {
@@ -410,7 +472,7 @@ export function UploadInvoiceModal({
             extractionNote: "",
             error: `O arquivo excede o limite máximo de ${MAX_UPLOAD_SIZE_MB} MB.`,
             expanded: false,
-            fields: createDefaultFields(globalStatusRef.current),
+            fields: createDefaultFields(globalStatusRef.current, globalReceivablePctRef.current),
           };
         }
         return {
@@ -421,7 +483,7 @@ export function UploadInvoiceModal({
           extractionNote: "",
           error: "",
           expanded: false,
-          fields: createDefaultFields(globalStatusRef.current),
+          fields: createDefaultFields(globalStatusRef.current, globalReceivablePctRef.current),
         };
       });
 
@@ -498,6 +560,24 @@ export function UploadInvoiceModal({
     );
   };
 
+  const handleGlobalReceivablePctChange = (nextPct) => {
+    setGlobalReceivablePct(nextPct);
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.status === "success") return it;
+        const nextFields = { ...it.fields, receivablePercentage: nextPct };
+        if (it.clientBlocked || it.status === "parsing") {
+          return { ...it, fields: nextFields };
+        }
+        return {
+          ...it,
+          fields: nextFields,
+          status: isItemComplete(nextFields) ? "ready" : "needs_review",
+        };
+      })
+    );
+  };
+
   const isBatchMode = items.length > 1;
   const singleItem = items.length === 1 ? items[0] : null;
   const anyParsing = items.some((it) => it.status === "parsing");
@@ -542,7 +622,12 @@ export function UploadInvoiceModal({
         if (f.operationNature.trim()) {
           formData.append("operation_nature", f.operationNature.trim());
         }
+        const parsedPct = parsePercentageInput(f.receivablePercentage);
+        if (parsedPct === null) {
+          throw new Error("Informe uma porcentagem de valor a receber entre 0% e 100%.");
+        }
         formData.append("total_amount", normalizeAmount(f.totalAmount));
+        formData.append("receivable_percentage", String(parsedPct));
         formData.append("initial_status", f.initialStatus);
 
         await invoicesService.uploadInvoice(formData);
@@ -578,6 +663,7 @@ export function UploadInvoiceModal({
       const metadataPayload = submittableItems.map((it) => {
         const f = it.fields;
         const normalizedAmount = normalizeAmount(f.totalAmount);
+        const parsedPct = parsePercentageInput(f.receivablePercentage);
         const digitsKey = f.accessKey.replace(/\D/g, "");
         const digitsDoc = f.issuerDocument.replace(/\D/g, "");
         return {
@@ -590,6 +676,7 @@ export function UploadInvoiceModal({
           access_key: digitsKey || null,
           operation_nature: f.operationNature.trim() || null,
           total_amount: normalizedAmount || null,
+          receivable_percentage: parsedPct !== null ? parsedPct : DEFAULT_RECEIVABLE_PERCENTAGE,
           initial_status: f.initialStatus,
         };
       });
@@ -665,7 +752,7 @@ export function UploadInvoiceModal({
     <Modal
       open={open}
       onClose={onClose}
-      maxWidth={isBatchMode ? "max-w-3xl" : "max-w-xl"}
+      maxWidth={isBatchMode ? "max-w-5xl" : "max-w-4xl"}
       title={isBatchMode ? "Enviar Notas Fiscais em Lote" : "Enviar Nota Fiscal"}
       subtitle={`Importe até ${MAX_UPLOAD_FILES} arquivos PDF DANFE ou XML por vez (máximo de ${MAX_UPLOAD_SIZE_MB} MB cada).`}
     >
@@ -801,20 +888,42 @@ export function UploadInvoiceModal({
         {isBatchMode ? (
           <div className="flex flex-col gap-gutter-sm">
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm rounded bg-light-surface-container-low/60 border border-light-outline-variant/40 px-4 py-3">
-              <div className="flex items-center gap-3">
-                <span className="font-label text-label-md text-light-on-surface">
-                  Status inicial para o lote:
-                </span>
-                <select
-                  value={globalStatus}
-                  disabled={loading}
-                  aria-label="Status inicial para o lote"
-                  onChange={(e) => handleGlobalStatusChange(e.target.value)}
-                  className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-1.5 text-body-sm"
-                >
-                  <option value="PENDING">Pendente</option>
-                  <option value="PAID">Pago</option>
-                </select>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    Status inicial:
+                  </span>
+                  <select
+                    value={globalStatus}
+                    disabled={loading}
+                    aria-label="Status inicial para o lote"
+                    onChange={(e) => handleGlobalStatusChange(e.target.value)}
+                    className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-1.5 text-body-sm"
+                  >
+                    <option value="PENDING">Pendente</option>
+                    <option value="PAID">Pago</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center gap-2">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    Valor a receber (%):
+                  </span>
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      disabled={loading}
+                      aria-label="Porcentagem padrão de valor a receber para o lote"
+                      value={globalReceivablePct}
+                      onChange={(e) => handleGlobalReceivablePctChange(e.target.value)}
+                      className="w-20 rounded bg-light-surface-container-lowest border border-light-outline-variant/70 pl-2.5 pr-6 py-1.5 text-body-sm font-mono tabular-nums"
+                    />
+                    <span className="pointer-events-none absolute right-2 font-mono text-label-sm text-light-on-surface-variant">
+                      %
+                    </span>
+                  </div>
+                </label>
               </div>
               <button
                 type="button"
@@ -870,6 +979,17 @@ export function UploadInvoiceModal({
                             {hasAmount ? (
                               <span className="font-mono text-mono-sm font-semibold text-light-on-surface tabular-nums">
                                 • {formatCurrencyBRL(amountNum)}
+                              </span>
+                            ) : null}
+                            {hasAmount && parsePercentageInput(item.fields.receivablePercentage) !== null ? (
+                              <span className="font-mono text-mono-sm font-semibold text-light-primary tabular-nums">
+                                • Receber ({formatPercentageBR(item.fields.receivablePercentage)}):{" "}
+                                {formatCurrencyBRL(
+                                  calculateReceivableAmount(
+                                    amountNum,
+                                    item.fields.receivablePercentage
+                                  )
+                                )}
                               </span>
                             ) : null}
                           </div>

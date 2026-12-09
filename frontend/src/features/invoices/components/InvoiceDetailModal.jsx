@@ -6,12 +6,16 @@ import { useAsyncAction } from "../../../hooks/useAsyncAction";
 import { invoicesService } from "../../../services/invoicesService";
 import { useAuth } from "../../../store/AuthContext";
 import {
+  DEFAULT_RECEIVABLE_PERCENTAGE,
   calculateReceivableAmount,
   formatAccessKey,
   formatCurrencyBRL,
   formatDateBR,
   formatDateTimeBR,
   formatDocument,
+  formatPercentageBR,
+  formatPercentageInput,
+  parsePercentageInput,
   triggerBlobDownload,
 } from "../../../utils/formatters";
 
@@ -45,6 +49,9 @@ function buildEditFormState(inv) {
     entryExitDate: toDateInputBRT(inv.created_at),
     totalAmount:
       inv.total_amount !== null && inv.total_amount !== undefined ? String(inv.total_amount) : "",
+    receivablePercentage: formatPercentageInput(
+      inv.receivable_percentage ?? DEFAULT_RECEIVABLE_PERCENTAGE
+    ),
     accessKey: inv.access_key || "",
     operationNature: inv.operation_nature || "",
   };
@@ -118,6 +125,12 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
       return;
     }
 
+    const parsedPct = parsePercentageInput(editForm.receivablePercentage);
+    if (parsedPct === null) {
+      setError("Informe uma porcentagem de valor a receber entre 0% e 100%.");
+      return;
+    }
+
     const payload = {
       fiscal_model: editForm.fiscalModel,
       operation_type: editForm.operationType,
@@ -129,6 +142,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
       recipient_name: editForm.recipientName.trim() || null,
       access_key: editForm.accessKey.replace(/\D/g, "") || null,
       total_amount: normalizedAmount,
+      receivable_percentage: parsedPct,
       operation_nature: editForm.operationNature.trim() || null,
     };
 
@@ -230,7 +244,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
     <Modal
       open={Boolean(invoiceId)}
       onClose={onClose}
-      maxWidth="max-w-2xl"
+      maxWidth="max-w-4xl"
       title={
         invoice
           ? `${invoice.fiscal_model === "NFE" ? "NF-e" : "NFS-e"} ${invoice.invoice_number} — Série ${invoice.series}`
@@ -296,7 +310,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">Número da NF</span>
                     <input
@@ -419,6 +433,22 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
 
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">
+                      Valor Total (R$)
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      disabled={loading}
+                      value={editForm.totalAmount}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, totalAmount: e.target.value }))
+                      }
+                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono tabular-nums"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-light-on-surface">
                       Razão Social (Destinatário)
                     </span>
                     <input
@@ -450,17 +480,53 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
 
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">
-                      Valor Total (R$)
+                      Valor a receber (%)
+                    </span>
+                    <div className="relative flex items-center">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        required
+                        disabled={loading}
+                        value={editForm.receivablePercentage}
+                        onChange={(e) =>
+                          setEditForm((prev) => ({ ...prev, receivablePercentage: e.target.value }))
+                        }
+                        className="w-full rounded bg-light-surface-container-lowest border border-light-outline-variant/70 pl-3 pr-8 py-2 text-body-md font-mono tabular-nums"
+                      />
+                      <span className="pointer-events-none absolute right-3 font-mono text-body-sm text-light-on-surface-variant">
+                        %
+                      </span>
+                    </div>
+                    {parsePercentageInput(editForm.receivablePercentage) !== null &&
+                    normalizeAmount(editForm.totalAmount) &&
+                    !Number.isNaN(Number(normalizeAmount(editForm.totalAmount))) ? (
+                      <span className="font-mono text-label-sm text-light-primary tabular-nums">
+                        Valor a receber:{" "}
+                        {formatCurrencyBRL(
+                          calculateReceivableAmount(
+                            normalizeAmount(editForm.totalAmount),
+                            editForm.receivablePercentage
+                          )
+                        )}
+                      </span>
+                    ) : null}
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-light-on-surface">
+                      Chave de Acesso (44 dígitos)
                     </span>
                     <input
                       type="text"
-                      required
                       disabled={loading}
-                      value={editForm.totalAmount}
+                      value={editForm.accessKey}
                       onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, totalAmount: e.target.value }))
+                        setEditForm((prev) => ({ ...prev, accessKey: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono tabular-nums"
+                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-mono-sm font-mono"
                     />
                   </label>
 
@@ -479,21 +545,6 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                     />
                   </label>
                 </div>
-
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-light-on-surface">
-                    Chave de Acesso (44 dígitos)
-                  </span>
-                  <input
-                    type="text"
-                    disabled={loading}
-                    value={editForm.accessKey}
-                    onChange={(e) =>
-                      setEditForm((prev) => ({ ...prev, accessKey: e.target.value }))
-                    }
-                    className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-mono-sm font-mono"
-                  />
-                </label>
 
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-light-outline-variant/30">
                   <Button variant="secondary" disabled={loading} onClick={handleCancelEdit}>
@@ -529,7 +580,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
                   <div className="flex flex-col gap-0.5">
                     <span className="font-label text-label-md text-light-on-surface-variant">
                       Emitente
@@ -587,7 +638,10 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       {formatCurrencyBRL(invoice.total_amount)}
                     </span>
                     <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                      Valor a receber (5%): {formatCurrencyBRL(calculateReceivableAmount(invoice.total_amount))}
+                      Valor a receber ({formatPercentageBR(invoice.receivable_percentage)}):{" "}
+                      {formatCurrencyBRL(
+                        calculateReceivableAmount(invoice.total_amount, invoice.receivable_percentage)
+                      )}
                     </span>
                   </div>
                 </div>

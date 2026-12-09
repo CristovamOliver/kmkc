@@ -1,10 +1,94 @@
+import { useEffect, useState } from "react";
 import { InvoiceStatusBadge, OperationTypeBadge } from "../../../components/ui/Badge";
+import { useAuth } from "../../../store/AuthContext";
 import {
+  DEFAULT_RECEIVABLE_PERCENTAGE,
   calculateReceivableAmount,
   formatCurrencyBRL,
   formatDateBR,
   formatDocument,
+  formatPercentageBR,
+  formatPercentageInput,
+  parsePercentageInput,
 } from "../../../utils/formatters";
+
+function ReceivableCell({ invoice, canEdit, onUpdatePercentage }) {
+  const savedPct =
+    parsePercentageInput(invoice.receivable_percentage) ?? DEFAULT_RECEIVABLE_PERCENTAGE;
+  const [draft, setDraft] = useState(() => formatPercentageInput(savedPct));
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(formatPercentageInput(savedPct));
+  }, [savedPct, invoice.id]);
+
+  const parsedDraft = parsePercentageInput(draft);
+  const effectivePct = parsedDraft !== null ? parsedDraft : savedPct;
+  const receivableAmount = calculateReceivableAmount(invoice.total_amount, effectivePct);
+  const editable = canEdit && invoice.status !== "CANCELLED" && Boolean(onUpdatePercentage);
+
+  const commitChange = async () => {
+    const parsed = parsePercentageInput(draft);
+    if (parsed === null) {
+      setDraft(formatPercentageInput(savedPct));
+      return;
+    }
+    if (parsed === savedPct) {
+      setDraft(formatPercentageInput(savedPct));
+      return;
+    }
+    setSaving(true);
+    try {
+      await onUpdatePercentage(invoice, parsed);
+    } catch {
+      setDraft(formatPercentageInput(savedPct));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <td
+      className="px-4 py-2.5 text-right whitespace-nowrap"
+      title={`${formatPercentageBR(effectivePct)} sobre o valor total da nota`}
+    >
+      <div className="inline-flex flex-col items-end gap-0.5">
+        <span className="font-mono text-mono-sm font-semibold text-light-primary tabular-nums">
+          {formatCurrencyBRL(receivableAmount)}
+        </span>
+        {editable ? (
+          <label className="inline-flex items-center gap-0.5 font-mono text-label-sm text-light-on-surface-variant">
+            <input
+              type="text"
+              inputMode="decimal"
+              disabled={saving}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commitChange}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setDraft(formatPercentageInput(savedPct));
+                  e.currentTarget.blur();
+                }
+              }}
+              aria-label={`Porcentagem a receber da nota ${invoice.invoice_number}`}
+              className="w-12 text-right font-mono text-label-sm tabular-nums rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/60 px-1.5 py-0.5 text-light-on-surface hover:border-light-primary/60 focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none disabled:opacity-50"
+            />
+            <span>%</span>
+          </label>
+        ) : (
+          <span className="font-mono text-label-sm text-light-on-surface-variant tabular-nums">
+            {formatPercentageBR(savedPct)}
+          </span>
+        )}
+      </div>
+    </td>
+  );
+}
 
 export function InvoicesTable({
   invoices = [],
@@ -12,8 +96,12 @@ export function InvoicesTable({
   emptyMessage = "Nenhuma nota fiscal encontrada.",
   onEdit,
   onViewPdf,
+  onUpdateReceivablePercentage,
   footer = null,
 }) {
+  const { hasPermission } = useAuth();
+  const canEditReceivable = hasPermission("invoices:upload");
+
   return (
     <div className="w-full overflow-x-auto rounded-md bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-surface-bright shadow-sm">
       <table className="w-full text-left border-collapse">
@@ -66,7 +154,6 @@ export function InvoicesTable({
                   : inv.recipient || inv.issuer;
               const modelLabel = inv.fiscal_model === "NFE" ? "NF-e" : "NFS-e";
               const hasPdf = inv.files?.some((f) => f.file_type === "PDF");
-              const receivableAmount = calculateReceivableAmount(inv.total_amount);
 
               return (
                 <tr key={inv.id} className="hover:bg-light-surface-container-low/50 transition-colors">
@@ -82,12 +169,11 @@ export function InvoicesTable({
                   <td className="px-4 py-3 text-right font-mono text-mono-sm font-semibold tabular-nums whitespace-nowrap">
                     {formatCurrencyBRL(inv.total_amount)}
                   </td>
-                  <td
-                    className="px-4 py-3 text-right font-mono text-mono-sm font-semibold text-light-primary tabular-nums whitespace-nowrap"
-                    title="5% sobre o valor total da nota"
-                  >
-                    {formatCurrencyBRL(receivableAmount)}
-                  </td>
+                  <ReceivableCell
+                    invoice={inv}
+                    canEdit={canEditReceivable}
+                    onUpdatePercentage={onUpdateReceivablePercentage}
+                  />
                   <td className="px-4 py-3 whitespace-nowrap">
                     <OperationTypeBadge type={inv.operation_type} />
                   </td>

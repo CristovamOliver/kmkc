@@ -1,11 +1,13 @@
 from httpx import AsyncClient
+from pytest import MonkeyPatch
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.security import generate_opaque_token, hash_token
-from app.modules.auth.models import PasswordResetToken
-from app.modules.users.models import User
+from app.core.rate_limit import reset_rate_limiter
+from app.core.security import hash_password
+from app.modules.users.models import CompanyUnit, Department, Role, User
+from tests.conftest import login_as
 
 
 async def test_login_refresh_and_logout_flow(client: AsyncClient) -> None:
@@ -13,12 +15,15 @@ async def test_login_refresh_and_logout_flow(client: AsyncClient) -> None:
     login_resp = await client.post(
         "/api/v1/auth/login",
         json={
-            "email": settings.seed_admin_email,
+            "username": settings.seed_admin_username.upper(),
             "password": settings.seed_admin_password,
             "remember_me": True,
         },
     )
     assert login_resp.status_code == 200
+    assert login_resp.headers.get("x-content-type-options") == "nosniff"
+    assert login_resp.headers.get("x-frame-options") == "DENY"
+    assert login_resp.headers.get("cache-control") == "no-store"
     data = login_resp.json()
     assert data["access_token"]
     assert data["refresh_token"]
@@ -30,7 +35,7 @@ async def test_login_refresh_and_logout_flow(client: AsyncClient) -> None:
         headers={"Authorization": f"Bearer {data['access_token']}"},
     )
     assert me_resp.status_code == 200
-    assert me_resp.json()["email"] == settings.seed_admin_email
+    assert me_resp.json()["username"] == settings.seed_admin_username
 
     # Refresh token rotation
     refresh_resp = await client.post(
@@ -41,48 +46,132 @@ async def test_login_refresh_and_logout_flow(client: AsyncClient) -> None:
     new_data = refresh_resp.json()
     assert new_data["refresh_token"] != data["refresh_token"]
 
-    # Old refresh token is now revoked
-    reuse_resp = await client.post(
-        "/api/v1/auth/refresh",
-        json={"refresh_token": data["refresh_token"]},
+    # Unauthenticated logout must be rejected (401)
+    unauth_logout = await client.post(
+        "/api/v1/auth/logout",
+        json={"refresh_token": new_data["refresh_token"]},
     )
-    assert reuse_resp.status_code == 401
+    assert unauth_logout.status_code == 401
 
-    # Logout revokes current token
+    # Authenticated logout revokes current refresh token AND immediately invalidates access JWT
     logout_resp = await client.post(
         "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {new_data['access_token']}"},
         json={"refresh_token": new_data["refresh_token"]},
     )
     assert logout_resp.status_code == 200
 
-
-async def test_password_reset_flow(client: AsyncClient, db_session: AsyncSession) -> None:
-    settings = get_settings()
-    user = (
-        await db_session.execute(select(User).where(User.email == settings.seed_admin_email))
-    ).scalar_one()
-
-    from datetime import UTC, datetime, timedelta
-
-    raw_token = generate_opaque_token(32)
-    db_session.add(
-        PasswordResetToken(
-            user_id=user.id,
-            token_hash=hash_token(raw_token),
-            expires_at=datetime.now(UTC) + timedelta(minutes=15),
-        )
+    # Revoked access JWT must be rejected immediately
+    me_after_logout = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {new_data['access_token']}"},
     )
+    assert me_after_logout.status_code == 401
+
+    # Refresh after logout must fail
+    after_logout_refresh = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": new_data["refresh_token"]},
+    )
+    assert after_logout_refresh.status_code == 401
+
+
+async def test_refresh_token_reuse_revokes_all_sessions(client: AsyncClient) -> None:
+    settings = get_settings()
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
+
+    rotated = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert rotated.status_code == 200
+    new_refresh = rotated.json()["refresh_token"]
+
+    # Replay the already-revoked refresh token -> must fail AND revoke all sessions
+    replay = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert replay.status_code == 401
+
+    # Even the newly rotated token must now be revoked due to reuse detection
+    subsequent = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": new_refresh},
+    )
+    assert subsequent.status_code == 401
+
+
+async def test_logout_blocks_revoking_another_users_token(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    settings = get_settings()
+    admin_tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
+
+    unit = (await db_session.execute(select(CompanyUnit))).scalars().first()
+    dept = (await db_session.execute(select(Department))).scalars().first()
+    user_role = (await db_session.execute(select(Role).where(Role.code == "user"))).scalar_one()
+    assert unit is not None and dept is not None
+
+    other = User(
+        unit_id=unit.id,
+        department_id=dept.id,
+        role_id=user_role.id,
+        full_name="Outro Colaborador",
+        username="OutroColaborador",
+        password_hash=hash_password("Outro@2026!"),
+        is_active=True,
+    )
+    db_session.add(other)
     await db_session.commit()
 
-    reset_resp = await client.post(
-        "/api/v1/auth/reset-password",
-        json={"token": raw_token, "new_password": "NovaSenha@2026"},
-    )
-    assert reset_resp.status_code == 200
+    other_tokens = await login_as(client, "OutroColaborador", "Outro@2026!")
 
-    # Login with new password succeeds
-    login_resp = await client.post(
-        "/api/v1/auth/login",
-        json={"email": settings.seed_admin_email, "password": "NovaSenha@2026"},
+    # User B tries to revoke User A's refresh token -> 403 Forbidden
+    hijack_resp = await client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {other_tokens['access_token']}"},
+        json={"refresh_token": admin_tokens["refresh_token"]},
     )
-    assert login_resp.status_code == 200
+    assert hijack_resp.status_code == 403
+
+    # Admin's refresh token remains valid
+    still_valid = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": admin_tokens["refresh_token"]},
+    )
+    assert still_valid.status_code == 200
+
+
+async def test_login_rate_limiting_enforced(
+    client: AsyncClient, monkeypatch: MonkeyPatch
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    reset_rate_limiter()
+
+    for _ in range(10):
+        resp = await client.post(
+            "/api/v1/auth/login",
+            json={"username": "UsuarioInexistente", "password": "wrong-password"},
+        )
+        assert resp.status_code == 401
+
+    limited = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "UsuarioInexistente", "password": "wrong-password"},
+    )
+    assert limited.status_code == 429
+    assert "retry-after" in {k.lower() for k in limited.headers.keys()}
+
+
+async def test_password_recovery_endpoints_removed(client: AsyncClient) -> None:
+    assert (
+        await client.post("/api/v1/auth/forgot-password", json={"email": "a@b.com"})
+    ).status_code == 404
+    assert (
+        await client.post(
+            "/api/v1/auth/reset-password",
+            json={"token": "x" * 24, "new_password": "NovaSenha@2026"},
+        )
+    ).status_code == 404

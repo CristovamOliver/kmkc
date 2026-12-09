@@ -1,7 +1,14 @@
+import re
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+USERNAME_REGEX = re.compile(r"^[A-Za-z]{2,20}$")
+USERNAME_ERROR_MSG = (
+    "O usuário deve ter entre 2 e 20 caracteres e conter apenas letras de A a Z "
+    "(sem espaços, números, acentos ou caracteres especiais)."
+)
 
 
 class RoleOut(BaseModel):
@@ -62,7 +69,7 @@ class UserOut(BaseModel):
 
     id: UUID
     full_name: str
-    email: EmailStr
+    username: str
     role: RoleOut
     department: DepartmentOut | None = None
     unit: CompanyUnitOut
@@ -76,11 +83,18 @@ class UserCreate(BaseModel):
     """Payload to create a new corporate user."""
 
     full_name: str = Field(min_length=2, max_length=150)
-    email: EmailStr
+    username: str = Field(min_length=2, max_length=20)
     password: str = Field(min_length=8, max_length=128)
     role_code: str = Field(pattern="^(admin|user)$")
     department_id: UUID | None = None
     permission_overrides: list[UserPermissionOverrideIn] = Field(default_factory=list)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username_format(cls, value: str) -> str:
+        if not USERNAME_REGEX.fullmatch(value):
+            raise ValueError(USERNAME_ERROR_MSG)
+        return value
 
 
 class UserUpdate(BaseModel):

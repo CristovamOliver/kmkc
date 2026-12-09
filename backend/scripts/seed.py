@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -132,14 +132,16 @@ async def seed_initial_data(session: AsyncSession) -> None:
                 session.add(RolePermission(role_id=role.id, permission_id=perm.id))
 
     # 6. Initial Admin User
-    admin_email = settings.seed_admin_email.lower().strip()
+    admin_username = settings.seed_admin_username.strip()
     admin_user = (
-        await session.execute(select(User).where(User.email == admin_email))
+        await session.execute(
+            select(User).where(func.lower(User.username) == admin_username.lower())
+        )
     ).scalar_one_or_none()
     if not admin_user:
         admin_user = User(
             full_name=settings.seed_admin_name,
-            email=admin_email,
+            username=admin_username,
             password_hash=hash_password(settings.seed_admin_password),
             role_id=role_map["admin"].id,
             department_id=dept_map["DIRETORIA_FISCAL"].id,
@@ -147,7 +149,7 @@ async def seed_initial_data(session: AsyncSession) -> None:
             is_active=True,
         )
         session.add(admin_user)
-        logger.info("Seeded initial admin user: %s", admin_email)
+        logger.info("Seeded initial admin user: %s", admin_username)
 
     await session.commit()
     logger.info("Database seed completed successfully.")

@@ -37,16 +37,19 @@ class UserRepository:
             )
         )
 
-    async def get_by_id(self, user_id: UUID) -> User | None:
+    async def get_by_id(self, user_id: UUID, unit_id: UUID | None = None) -> User | None:
         stmt = self._base_user_query().where(User.id == user_id)
+        if unit_id is not None:
+            stmt = stmt.where(User.unit_id == unit_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    async def get_by_email(self, email: str) -> User | None:
-        stmt = self._base_user_query().where(User.email == email.lower().strip())
+    async def get_by_username(self, username: str) -> User | None:
+        stmt = self._base_user_query().where(func.lower(User.username) == username.lower())
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
     async def list_paginated(
         self,
+        unit_id: UUID | None = None,
         page: int = 1,
         page_size: int = 20,
         search: str | None = None,
@@ -54,9 +57,11 @@ class UserRepository:
         is_active: bool | None = None,
     ) -> tuple[list[User], int]:
         filters = [User.deleted_at.is_(None)]
+        if unit_id is not None:
+            filters.append(User.unit_id == unit_id)
         if search:
             term = f"%{search.strip()}%"
-            filters.append(User.full_name.ilike(term) | User.email.ilike(term))
+            filters.append(User.full_name.ilike(term) | User.username.ilike(term))
         if is_active is not None:
             filters.append(User.is_active == is_active)
         if role_code:
@@ -76,26 +81,26 @@ class UserRepository:
         items = list((await self.session.execute(items_stmt)).scalars().all())
         return items, total
 
-    async def get_summary(self) -> tuple[int, int, int]:
+    async def get_summary(self, unit_id: UUID | None = None) -> tuple[int, int, int]:
+        base_filters = [User.deleted_at.is_(None), User.is_active.is_(True)]
+        if unit_id is not None:
+            base_filters.append(User.unit_id == unit_id)
+
         active_users = (
-            await self.session.execute(
-                select(func.count(User.id)).where(
-                    User.deleted_at.is_(None), User.is_active.is_(True)
-                )
-            )
+            await self.session.execute(select(func.count(User.id)).where(*base_filters))
         ).scalar_one()
         admins = (
             await self.session.execute(
                 select(func.count(User.id))
                 .join(Role, User.role_id == Role.id)
-                .where(User.deleted_at.is_(None), User.is_active.is_(True), Role.code == "admin")
+                .where(*base_filters, Role.code == "admin")
             )
         ).scalar_one()
         standard_users = (
             await self.session.execute(
                 select(func.count(User.id))
                 .join(Role, User.role_id == Role.id)
-                .where(User.deleted_at.is_(None), User.is_active.is_(True), Role.code == "user")
+                .where(*base_filters, Role.code == "user")
             )
         ).scalar_one()
         return active_users, admins, standard_users
@@ -135,8 +140,11 @@ class UserRepository:
         stmt = select(Permission).order_by(Permission.code.asc())
         return list((await self.session.execute(stmt)).scalars().all())
 
-    async def list_units(self) -> list[CompanyUnit]:
-        stmt = select(CompanyUnit).where(CompanyUnit.is_active.is_(True)).order_by(CompanyUnit.trade_name.asc())
+    async def list_units(self, unit_id: UUID | None = None) -> list[CompanyUnit]:
+        stmt = select(CompanyUnit).where(CompanyUnit.is_active.is_(True))
+        if unit_id is not None:
+            stmt = stmt.where(CompanyUnit.id == unit_id)
+        stmt = stmt.order_by(CompanyUnit.trade_name.asc())
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def get_permissions_by_codes(self, codes: list[str]) -> dict[str, Permission]:

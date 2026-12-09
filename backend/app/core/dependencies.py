@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.exceptions import ForbiddenException, UnauthorizedException
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, is_access_token_revoked
 from app.modules.users.models import User
 from app.modules.users.repository import UserRepository
 from app.modules.users.service import resolve_effective_permissions
@@ -25,8 +25,17 @@ async def get_current_user(
     try:
         payload = decode_access_token(token)
         user_id = UUID(payload["sub"])
+        jti = str(payload["jti"])
+        issued_ns = payload.get("ts_ns")
     except (jwt.PyJWTError, ValueError, KeyError) as exc:
         raise UnauthorizedException("Token de acesso inválido ou expirado.") from exc
+
+    if is_access_token_revoked(
+        jti=jti,
+        user_id=user_id,
+        issued_ns=issued_ns if isinstance(issued_ns, int) else None,
+    ):
+        raise UnauthorizedException("Token de acesso revogado. Faça login novamente.")
 
     user = await UserRepository(session).get_by_id(user_id)
     if not user or not user.is_active:

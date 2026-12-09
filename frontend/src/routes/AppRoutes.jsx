@@ -6,11 +6,6 @@ import { ProtectedRoute } from "./ProtectedRoute";
 const LoginPage = lazy(() =>
   import("../features/auth/pages/LoginPage").then((m) => ({ default: m.LoginPage }))
 );
-const ResetPasswordPage = lazy(() =>
-  import("../features/auth/pages/ResetPasswordPage").then((m) => ({
-    default: m.ResetPasswordPage,
-  }))
-);
 const DashboardPage = lazy(() =>
   import("../features/dashboard/pages/DashboardPage").then((m) => ({
     default: m.DashboardPage,
@@ -32,7 +27,6 @@ const UsersPage = lazy(() =>
 
 const ROUTE_LABELS = {
   "/login": "Carregando acesso...",
-  "/redefinir-senha": "Carregando redefinição de senha...",
   "/dashboard": "Carregando Dashboard...",
   "/notas-fiscais": "Carregando Notas Fiscais...",
   "/relatorios": "Carregando Relatórios Fiscais...",
@@ -77,7 +71,6 @@ export function AppRoutes() {
     <Suspense fallback={<SuspenseFallback />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/redefinir-senha" element={<ResetPasswordPage />} />
         <Route
           path="/dashboard"
           element={

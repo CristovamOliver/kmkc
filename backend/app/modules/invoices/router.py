@@ -1,6 +1,7 @@
 import json
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
@@ -119,6 +120,7 @@ async def upload_and_create_invoice(
     issue_date: datetime | None = Form(default=None),
     operation_nature: str | None = Form(default=None),
     total_amount: Decimal | None = Form(default=None),
+    receivable_percentage: Decimal | None = Form(default=None),
     initial_status: str = Form(default="PENDING"),
     notes: str | None = Form(default=None),
     current_user: User = Depends(require_permission("invoices:upload")),
@@ -143,6 +145,7 @@ async def upload_and_create_invoice(
         issue_date=issue_date,
         operation_nature=operation_nature,
         total_amount=total_amount,
+        receivable_percentage=receivable_percentage,
         initial_status=initial_status,
         notes=notes,
     )
@@ -152,6 +155,7 @@ async def upload_and_create_invoice(
 async def upload_and_create_invoices_batch(
     files: list[UploadFile] = File(...),
     initial_status: str = Form(default="PENDING"),
+    receivable_percentage: Decimal | None = Form(default=None),
     items_metadata: str | None = Form(default=None),
     current_user: User = Depends(require_permission("invoices:upload")),
     session: AsyncSession = Depends(get_db_session),
@@ -219,6 +223,7 @@ async def upload_and_create_invoices_batch(
             content_type=upload.content_type,
             content=content,
             default_initial_status=initial_status,
+            default_receivable_percentage=receivable_percentage,
             metadata=parsed_metadata[index],
         )
         results.append(item_result)
@@ -324,7 +329,7 @@ async def view_invoice_pdf(
 @router.get("/{invoice_id}/files/{file_type}/download")
 async def download_invoice_file(
     invoice_id: UUID,
-    file_type: str,
+    file_type: Literal["PDF", "XML", "pdf", "xml"],
     current_user: User = Depends(require_permission("invoices:export")),
     session: AsyncSession = Depends(get_db_session),
 ) -> FileResponse:

@@ -3,7 +3,7 @@ import { useEffect, useId, useRef } from "react";
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Modal({ open, onClose, title, subtitle, maxWidth = "max-w-xl", children }) {
+export function Modal({ open, onClose, title, subtitle, maxWidth = "max-w-3xl", children }) {
   const titleId = useId();
   const dialogRef = useRef(null);
 
@@ -63,7 +63,7 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = "max-w-xl", c
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`w-full ${maxWidth} rounded-lg bg-light-surface-container-lowest/95 backdrop-blur-2xl border border-light-surface-bright shadow-xl text-light-on-surface max-h-[90vh] flex flex-col overflow-hidden focus:outline-none`}
+        className={`w-full ${maxWidth} rounded-lg bg-light-surface-container-lowest/95 backdrop-blur-2xl border border-light-surface-bright shadow-xl text-light-on-surface max-h-[92vh] flex flex-col overflow-hidden focus:outline-none`}
       >
         <header className="flex items-start justify-between gap-gutter-md px-6 py-5 border-b border-light-outline-variant/40 shrink-0">
           <div>

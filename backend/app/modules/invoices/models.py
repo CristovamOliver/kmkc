@@ -41,6 +41,10 @@ class Invoice(Base):
         CheckConstraint("operation_type IN ('INBOUND', 'OUTBOUND')", name="operation_type"),
         CheckConstraint("status IN ('PAID', 'PENDING', 'CANCELLED')", name="status"),
         CheckConstraint("total_amount >= 0", name="total_amount_non_negative"),
+        CheckConstraint(
+            "receivable_percentage >= 0 AND receivable_percentage <= 100",
+            name="receivable_percentage_range",
+        ),
         Index(
             "uq_invoices_natural_active",
             "issuer_id",
@@ -94,6 +98,9 @@ class Invoice(Base):
     competence_month: Mapped[date] = mapped_column(Date, nullable=False)
     operation_nature: Mapped[str | None] = mapped_column(String(200), nullable=True)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)
+    receivable_percentage: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("5.00"), server_default="5.00"
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

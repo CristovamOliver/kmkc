@@ -10,7 +10,7 @@ from app.core.config import get_settings
 from app.core.database import Base
 
 # Import all ORM models so metadata is complete for autogenerate
-from app.modules.auth.models import PasswordResetToken, RefreshToken  # noqa: F401
+from app.modules.auth.models import RefreshToken  # noqa: F401
 from app.modules.fiscal_parties.models import FiscalParty  # noqa: F401
 from app.modules.invoices.models import Invoice, InvoiceFile, InvoiceStatusHistory  # noqa: F401
 from app.modules.notifications.models import Notification  # noqa: F401

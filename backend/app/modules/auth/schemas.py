@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 from app.modules.users.schemas import UserOut
 
@@ -6,7 +6,7 @@ from app.modules.users.schemas import UserOut
 class LoginRequest(BaseModel):
     """JSON login request supporting persistent session flag."""
 
-    email: EmailStr
+    username: str = Field(min_length=1, max_length=50)
     password: str = Field(min_length=1, max_length=128)
     remember_me: bool = False
 
@@ -31,16 +31,3 @@ class LogoutRequest(BaseModel):
     """Logout request revoking the current refresh token."""
 
     refresh_token: str = Field(min_length=16)
-
-
-class ForgotPasswordRequest(BaseModel):
-    """Password recovery request."""
-
-    email: EmailStr
-
-
-class ResetPasswordRequest(BaseModel):
-    """Password reset confirmation payload."""
-
-    token: str = Field(min_length=16)
-    new_password: str = Field(min_length=8, max_length=128)

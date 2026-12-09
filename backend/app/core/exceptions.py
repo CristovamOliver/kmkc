@@ -17,11 +17,13 @@ class AppException(Exception):
         status_code: int = status.HTTP_400_BAD_REQUEST,
         code: str = "BAD_REQUEST",
         details: Any = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         self.message = message
         self.status_code = status_code
         self.code = code
         self.details = details
+        self.headers = headers or {}
         super().__init__(message)
 
 
@@ -83,6 +85,22 @@ class ValidationAppException(AppException):
         )
 
 
+class TooManyRequestsException(AppException):
+    """Rate limit exceeded error."""
+
+    def __init__(
+        self,
+        message: str = "Muitas tentativas em sequência. Aguarde alguns instantes e tente novamente.",
+        retry_after: int = 60,
+    ) -> None:
+        super().__init__(
+            message=message,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            code="RATE_LIMIT_EXCEEDED",
+            headers={"Retry-After": str(max(1, retry_after))},
+        )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers for consistent JSON error payloads."""
 
@@ -90,6 +108,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def handle_app_exception(request: Request, exc: AppException) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
+            headers=exc.headers or None,
             content={
                 "error": {
                     "code": exc.code,

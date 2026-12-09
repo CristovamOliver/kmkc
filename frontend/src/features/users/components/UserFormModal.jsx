@@ -4,12 +4,16 @@ import { Modal } from "../../../components/ui/Modal";
 import { useAsyncAction } from "../../../hooks/useAsyncAction";
 import { usersService } from "../../../services/usersService";
 
+const USERNAME_REGEX = /^[A-Za-z]{2,20}$/;
+const USERNAME_RULE_TEXT =
+  "2 a 20 caracteres. Apenas letras de A a Z, sem espaços, números, acentos ou caracteres especiais.";
+
 export function UserFormModal({ open, editingUser, metadata, onClose, onSaved }) {
   const { loading, error, setError, run } = useAsyncAction();
   const isEditing = Boolean(editingUser);
 
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [roleCode, setRoleCode] = useState("user");
   const [departmentId, setDepartmentId] = useState("");
@@ -21,14 +25,14 @@ export function UserFormModal({ open, editingUser, metadata, onClose, onSaved })
 
     if (editingUser) {
       setFullName(editingUser.full_name || "");
-      setEmail(editingUser.email || "");
+      setUsername(editingUser.username || "");
       setPassword("");
       setRoleCode(editingUser.role?.code || "user");
       setDepartmentId(editingUser.department?.id || "");
       setSelectedPerms(editingUser.permissions || []);
     } else {
       setFullName("");
-      setEmail("");
+      setUsername("");
       setPassword("");
       setRoleCode("user");
       setDepartmentId(metadata?.departments?.[0]?.id || "");
@@ -64,35 +68,45 @@ export function UserFormModal({ open, editingUser, metadata, onClose, onSaved })
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    await run(async () => {
-      const overrides = buildOverrides();
-      if (isEditing) {
-        const payload = {
-          full_name: fullName.trim(),
-          role_code: roleCode,
-          permission_overrides: overrides,
-        };
-        if (password.trim()) payload.password = password;
-        await usersService.updateUser(editingUser.id, payload);
-      } else {
-        await usersService.createUser({
-          full_name: fullName.trim(),
-          email: email.trim().toLowerCase(),
-          password,
-          role_code: roleCode,
-          department_id: departmentId || null,
-          permission_overrides: overrides,
-        });
-      }
-      onSaved?.();
-      onClose();
-    });
+    if (!isEditing && !USERNAME_REGEX.test(username)) {
+      setError(USERNAME_RULE_TEXT);
+      return;
+    }
+
+    try {
+      await run(async () => {
+        const overrides = buildOverrides();
+        if (isEditing) {
+          const payload = {
+            full_name: fullName.trim(),
+            role_code: roleCode,
+            permission_overrides: overrides,
+          };
+          if (password.trim()) payload.password = password;
+          await usersService.updateUser(editingUser.id, payload);
+        } else {
+          await usersService.createUser({
+            full_name: fullName.trim(),
+            username,
+            password,
+            role_code: roleCode,
+            department_id: departmentId || null,
+            permission_overrides: overrides,
+          });
+        }
+        onSaved?.();
+        onClose();
+      });
+    } catch {
+      // Erro exibido pelo useAsyncAction
+    }
   };
 
   return (
     <Modal
       open={open}
       onClose={onClose}
+      maxWidth="max-w-3xl"
       title={isEditing ? "Editar Usuário" : "Cadastrar Usuário"}
       subtitle="Defina os dados corporativos e permissões de acesso às notas fiscais."
     >
@@ -117,20 +131,37 @@ export function UserFormModal({ open, editingUser, metadata, onClose, onSaved })
           </label>
 
           <label className="flex flex-col gap-gutter-xs">
-            <span className="font-label text-label-md text-light-on-surface">
-              E-mail corporativo
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-label text-label-md text-light-on-surface">Usuário</span>
+              {!isEditing ? (
+                <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
+                  {username.length}/20
+                </span>
+              ) : null}
+            </div>
             <input
-              type="email"
+              type="text"
               required
               disabled={isEditing}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="camila@kmkctransportes.com.br"
-              className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
+              maxLength={20}
+              autoComplete="off"
+              value={username}
+              onChange={(e) => {
+                setUsername(e.target.value);
+                if (error) setError("");
+              }}
+              placeholder="Ex.: CamilaAlmeida"
+              className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono disabled:opacity-60"
             />
+            {!isEditing ? (
+              <span className="font-body text-[11px] text-light-on-surface-variant">
+                {USERNAME_RULE_TEXT}
+              </span>
+            ) : null}
           </label>
+        </div>
 
+        <div className={`grid grid-cols-1 ${isEditing ? "sm:grid-cols-2" : "sm:grid-cols-3"} gap-gutter-md`}>
           {!isEditing ? (
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-md text-light-on-surface">Departamento</span>
@@ -148,7 +179,7 @@ export function UserFormModal({ open, editingUser, metadata, onClose, onSaved })
             </label>
           ) : null}
 
-          <label className={`flex flex-col gap-gutter-xs ${isEditing ? "sm:col-span-2" : ""}`}>
+          <label className="flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface">
               Perfil de acesso
             </span>
@@ -164,38 +195,40 @@ export function UserFormModal({ open, editingUser, metadata, onClose, onSaved })
               ))}
             </select>
           </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface">
+              {isEditing ? "Nova senha (opcional)" : "Senha inicial"}
+            </span>
+            <input
+              type="password"
+              required={!isEditing}
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Mínimo de 8 caracteres"
+              className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+            />
+          </label>
         </div>
 
-        <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface">
-            {isEditing ? "Nova senha (deixe em branco para manter)" : "Senha inicial"}
-          </span>
-          <input
-            type="password"
-            required={!isEditing}
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Mínimo de 8 caracteres"
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
-          />
-        </label>
-
-        <fieldset className="rounded bg-light-surface-container-low/50 border border-light-outline-variant/40 p-4 flex flex-col gap-gutter-sm">
+        <fieldset className="rounded bg-light-surface-container-low/50 border border-light-outline-variant/40 p-4">
           <legend className="font-label text-label-md text-light-on-surface px-1">
             Permissões específicas
           </legend>
-          {(metadata?.permissions || []).map((perm) => (
-            <label key={perm.id} className="inline-flex items-center gap-gutter-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={selectedPerms.includes(perm.code)}
-                onChange={() => togglePerm(perm.code)}
-                className="rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary"
-              />
-              <span className="font-body text-body-md text-light-on-surface">{perm.name}</span>
-            </label>
-          ))}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm pt-1">
+            {(metadata?.permissions || []).map((perm) => (
+              <label key={perm.id} className="inline-flex items-center gap-gutter-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selectedPerms.includes(perm.code)}
+                  onChange={() => togglePerm(perm.code)}
+                  className="rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary"
+                />
+                <span className="font-body text-body-md text-light-on-surface">{perm.name}</span>
+              </label>
+            ))}
+          </div>
         </fieldset>
 
         <footer className="flex items-center justify-end gap-gutter-sm pt-4 border-t border-light-outline-variant/40">

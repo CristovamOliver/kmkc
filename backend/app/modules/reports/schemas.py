@@ -41,7 +41,9 @@ class ReportGenerateIn(BaseModel):
     document_filter: Literal["ALL", "NFE_INBOUND", "NFE_OUTBOUND", "NFSE"] = "ALL"
     include_xml: bool = True
     include_pdf: bool = True
-    include_csv: bool = True
+    include_csv: bool = False
+    include_xlsx: bool = False
+    include_summary_pdf: bool = False
 
 
 class FiscalReportOut(BaseModel):
@@ -50,7 +52,7 @@ class FiscalReportOut(BaseModel):
     id: UUID
     title: str
     template_type: str
-    export_format: Literal["CSV", "ZIP", "PDF"]
+    export_format: Literal["CSV", "XLSX", "ZIP", "PDF"]
     competence_month: date
     total_invoices: int
     total_amount: Decimal

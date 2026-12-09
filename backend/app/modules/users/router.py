@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_session
-from app.core.dependencies import get_current_user, require_permission
+from app.core.dependencies import require_permission
 from app.modules.users.models import User
 from app.modules.users.schemas import (
     UserCreate,
@@ -21,20 +21,20 @@ router = APIRouter(prefix="/users", tags=["Usuários"])
 
 @router.get("/metadata", response_model=UsersMetadataOut)
 async def get_users_metadata(
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("users:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> UsersMetadataOut:
-    """Return available roles, departments, units, and permissions."""
-    return await UserService(session).get_metadata()
+    """Return available roles, departments, unit, and permissions."""
+    return await UserService(session).get_metadata(unit_id=current_user.unit_id)
 
 
 @router.get("/summary", response_model=UsersSummaryOut)
 async def get_users_summary(
-    _: User = Depends(require_permission("users:manage")),
+    current_user: User = Depends(require_permission("users:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> UsersSummaryOut:
     """Return active user KPIs for the user management screen."""
-    return await UserService(session).get_summary()
+    return await UserService(session).get_summary(unit_id=current_user.unit_id)
 
 
 @router.get("", response_model=PaginatedResponse[UserOut])
@@ -44,11 +44,12 @@ async def list_users(
     search: str | None = Query(default=None),
     role_code: str | None = Query(default=None, pattern="^(admin|user)$"),
     is_active: bool | None = Query(default=None),
-    _: User = Depends(require_permission("users:manage")),
+    current_user: User = Depends(require_permission("users:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> PaginatedResponse[UserOut]:
-    """List paginated corporate users."""
+    """List paginated corporate users within the actor's unit."""
     return await UserService(session).list_users(
+        unit_id=current_user.unit_id,
         page=page,
         page_size=page_size,
         search=search,
@@ -63,18 +64,18 @@ async def create_user(
     current_user: User = Depends(require_permission("users:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> UserOut:
-    """Create a new corporate user."""
-    return await UserService(session).create_user(payload=payload, actor_id=current_user.id)
+    """Create a new corporate user within the actor's unit."""
+    return await UserService(session).create_user(payload=payload, actor=current_user)
 
 
 @router.get("/{user_id}", response_model=UserOut)
 async def get_user(
     user_id: UUID,
-    _: User = Depends(require_permission("users:manage")),
+    current_user: User = Depends(require_permission("users:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> UserOut:
-    """Get a single user by ID."""
-    return await UserService(session).get_user(user_id=user_id)
+    """Get a single user by ID within the actor's unit."""
+    return await UserService(session).get_user(user_id=user_id, unit_id=current_user.unit_id)
 
 
 @router.patch("/{user_id}", response_model=UserOut)
@@ -86,7 +87,7 @@ async def update_user(
 ) -> UserOut:
     """Update a user's details, role, active state, or individual permissions."""
     return await UserService(session).update_user(
-        user_id=user_id, payload=payload, actor_id=current_user.id
+        user_id=user_id, payload=payload, actor=current_user
     )
 
 
@@ -97,4 +98,4 @@ async def deactivate_user(
     session: AsyncSession = Depends(get_db_session),
 ) -> UserOut:
     """Deactivate a user account while preserving fiscal history."""
-    return await UserService(session).deactivate_user(user_id=user_id, actor_id=current_user.id)
+    return await UserService(session).deactivate_user(user_id=user_id, actor=current_user)

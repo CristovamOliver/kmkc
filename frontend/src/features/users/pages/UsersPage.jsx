@@ -187,8 +187,8 @@ export function UsersPage() {
                     </div>
                     <div className="flex flex-col">
                       <span className="font-body text-body-md font-medium">{u.full_name}</span>
-                      <span className="font-body text-body-sm text-light-on-surface-variant">
-                        {u.email}
+                      <span className="font-mono text-body-sm text-light-on-surface-variant">
+                        {u.username}
                       </span>
                     </div>
                   </div>

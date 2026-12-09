@@ -20,4 +20,4 @@ docker compose up -d --build
 - **Frontend React**: http://localhost:5173
 - **API Swagger UI**: http://localhost:8000/docs
 - **API ReDoc**: http://localhost:8000/redoc
-- **Credencial Inicial (Seed)**: `lucas.oliveira@kmkctransportes.com.br` / `Kmkc@2026!`
+- **Credencial Inicial (Seed)**: `lucasoliveira` / `Kmkc@2026!`

@@ -14,7 +14,7 @@ from tests.unit.test_invoice_parser import SAMPLE_NFE_XML, _build_danfe_pdf_byte
 
 async def test_invoice_upload_status_lifecycle_and_download(client: AsyncClient) -> None:
     settings = get_settings()
-    tokens = await login_as(client, settings.seed_admin_email, settings.seed_admin_password)
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     # 1. Preview parse from XML
@@ -38,6 +38,7 @@ async def test_invoice_upload_status_lifecycle_and_download(client: AsyncClient)
     invoice_id = invoice["id"]
     assert invoice["status"] == "PENDING"
     assert invoice["operation_type"] == "INBOUND"
+    assert invoice["receivable_percentage"] == "5.00"
     assert len(invoice["files"]) == 1
 
     # 3. Attach complementary PDF DANFE
@@ -93,6 +94,12 @@ async def test_invoice_upload_status_lifecycle_and_download(client: AsyncClient)
     assert view_resp.content == pdf_bytes
     assert "inline" in view_resp.headers.get("content-disposition", "").lower()
 
+    invalid_type_resp = await client.get(
+        f"/api/v1/invoices/{invoice_id}/files/EXE/download",
+        headers=headers,
+    )
+    assert invalid_type_resp.status_code == 422
+
     # 6. Dashboard reflects counts and weekly volume grouped by registration date (created_at)
     dash_resp = await client.get("/api/v1/invoices/dashboard", headers=headers)
     assert dash_resp.status_code == 200
@@ -104,7 +111,7 @@ async def test_invoice_upload_status_lifecycle_and_download(client: AsyncClient)
 
 async def test_invoice_rejects_invalid_magic_bytes(client: AsyncClient) -> None:
     settings = get_settings()
-    tokens = await login_as(client, settings.seed_admin_email, settings.seed_admin_password)
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     fake_pdf = await client.post(
@@ -126,7 +133,7 @@ async def test_invoice_idor_blocked_across_units(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
     settings = get_settings()
-    admin_tokens = await login_as(client, settings.seed_admin_email, settings.seed_admin_password)
+    admin_tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     admin_headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
 
     create_resp = await client.post(
@@ -158,14 +165,14 @@ async def test_invoice_idor_blocked_across_units(
         department_id=dept.id,
         role_id=admin_role.id,
         full_name="Gestor Filial SP",
-        email="gestor.sp@kmkctransportes.com.br",
+        username="GestorFilialSP",
         password_hash=hash_password("Filial@2026!"),
         is_active=True,
     )
     db_session.add(other_user)
     await db_session.commit()
 
-    other_tokens = await login_as(client, "gestor.sp@kmkctransportes.com.br", "Filial@2026!")
+    other_tokens = await login_as(client, "GestorFilialSP", "Filial@2026!")
     other_headers = {"Authorization": f"Bearer {other_tokens['access_token']}"}
 
     assert (await client.get(f"/api/v1/invoices/{invoice_id}", headers=other_headers)).status_code == 404
@@ -206,14 +213,14 @@ def _make_nfe_xml(invoice_number: str, key_suffix: str) -> bytes:
 
 async def test_batch_invoice_upload_success_and_partial_failure(client: AsyncClient) -> None:
     settings = get_settings()
-    tokens = await login_as(client, settings.seed_admin_email, settings.seed_admin_password)
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     xml_1 = _make_nfe_xml("5001", "1001")
     xml_2 = _make_nfe_xml("5002", "1002")
 
     metadata = [
-        {"initial_status": "PAID"},
+        {"initial_status": "PAID", "receivable_percentage": "7.50"},
         {},
         {"operation_nature": "Teste lote"},
     ]
@@ -240,6 +247,7 @@ async def test_batch_invoice_upload_success_and_partial_failure(client: AsyncCli
     assert payload["results"][0]["success"] is True
     assert payload["results"][0]["invoice"]["invoice_number"] == "5001"
     assert payload["results"][0]["invoice"]["status"] == "PAID"
+    assert payload["results"][0]["invoice"]["receivable_percentage"] == "7.50"
 
     assert payload["results"][1]["success"] is False
     assert payload["results"][1]["invoice"] is None
@@ -248,13 +256,14 @@ async def test_batch_invoice_upload_success_and_partial_failure(client: AsyncCli
     assert payload["results"][2]["success"] is True
     assert payload["results"][2]["invoice"]["invoice_number"] == "5002"
     assert payload["results"][2]["invoice"]["status"] == "PENDING"
+    assert payload["results"][2]["invoice"]["receivable_percentage"] == "5.00"
     assert payload["results"][2]["invoice"]["operation_nature"] == "Teste lote"
 
 
 async def test_batch_invoice_upload_rejects_more_than_10_files(client: AsyncClient) -> None:
     settings = get_settings()
     assert settings.max_batch_upload_files == 10
-    tokens = await login_as(client, settings.seed_admin_email, settings.seed_admin_password)
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     files = [
@@ -277,7 +286,7 @@ async def test_upload_size_limit_is_60mb_and_enforced(
     settings = get_settings()
     assert settings.max_upload_size_bytes == 60 * 1024 * 1024
 
-    tokens = await login_as(client, settings.seed_admin_email, settings.seed_admin_password)
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     monkeypatch.setattr(settings, "max_upload_size_bytes", 1024 * 1024)
@@ -293,7 +302,7 @@ async def test_upload_size_limit_is_60mb_and_enforced(
 
 async def test_update_invoice_metadata_and_reject_cancelled(client: AsyncClient) -> None:
     settings = get_settings()
-    tokens = await login_as(client, settings.seed_admin_email, settings.seed_admin_password)
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     create_resp = await client.post(
@@ -315,6 +324,7 @@ async def test_update_invoice_metadata_and_reject_cancelled(client: AsyncClient)
             "issuer_document": "12345678000190",
             "issuer_name": "Auto Pecas Meridional Atualizada Ltda",
             "total_amount": "4125.50",
+            "receivable_percentage": "12.5",
             "issue_date": "2026-12-06T12:00:00-03:00",
             "created_at": "2026-12-08T12:00:00-03:00",
             "operation_nature": "Remessa revisada",
@@ -327,7 +337,16 @@ async def test_update_invoice_metadata_and_reject_cancelled(client: AsyncClient)
     assert updated["operation_type"] == "OUTBOUND"
     assert updated["issuer"]["legal_name"] == "Auto Pecas Meridional Atualizada Ltda"
     assert updated["total_amount"] == "4125.50"
+    assert updated["receivable_percentage"] == "12.50"
     assert updated["operation_nature"] == "Remessa revisada"
+
+    # Reject out-of-range receivable_percentage
+    invalid_pct_resp = await client.patch(
+        f"/api/v1/invoices/{invoice_id}",
+        headers=headers,
+        json={"receivable_percentage": "105"},
+    )
+    assert invalid_pct_resp.status_code == 422
 
     # Cancel invoice and ensure subsequent edits are rejected
     cancel_resp = await client.patch(
@@ -347,7 +366,7 @@ async def test_update_invoice_metadata_and_reject_cancelled(client: AsyncClient)
 
 async def test_delete_invoice_removes_from_listing_and_allows_reupload(client: AsyncClient) -> None:
     settings = get_settings()
-    tokens = await login_as(client, settings.seed_admin_email, settings.seed_admin_password)
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     xml_bytes = _make_nfe_xml("8001", "8001")

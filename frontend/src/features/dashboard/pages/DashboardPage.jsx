@@ -87,6 +87,40 @@ export function DashboardPage() {
     }
   }, [loadDashboard, runSearch, search]);
 
+  const handleUpdateReceivablePercentage = useCallback(async (invoice, percentage) => {
+    setLoadError("");
+    try {
+      const updated = await invoicesService.updateInvoice(
+        invoice.id,
+        { receivable_percentage: percentage },
+        { skipOverlay: true }
+      );
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              recent_invoices: (prev.recent_invoices || []).map((it) =>
+                it.id === invoice.id
+                  ? { ...it, receivable_percentage: updated.receivable_percentage }
+                  : it
+              ),
+            }
+          : prev
+      );
+      setSearchResults((prev) => ({
+        ...prev,
+        items: (prev.items || []).map((it) =>
+          it.id === invoice.id
+            ? { ...it, receivable_percentage: updated.receivable_percentage }
+            : it
+        ),
+      }));
+    } catch (err) {
+      setLoadError(extractErrorMessage(err));
+      throw err;
+    }
+  }, []);
+
   const handleSearchSubmit = useCallback(
     (term) => {
       runSearch(term);
@@ -373,6 +407,7 @@ export function DashboardPage() {
           }
           onEdit={(id) => setSelectedInvoiceId(id)}
           onViewPdf={(inv) => setPreviewInvoice(inv)}
+          onUpdateReceivablePercentage={handleUpdateReceivablePercentage}
         />
       </section>
 

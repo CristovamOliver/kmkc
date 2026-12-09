@@ -49,7 +49,7 @@ export function Sidebar({
           title={isCompact ? item.label : undefined}
           aria-label={isCompact ? item.label : undefined}
           className={({ isActive }) =>
-            `flex items-center ${isCompact ? "justify-center px-2" : "gap-gutter-sm px-3"} py-2.5 rounded transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+            `flex items-center ${isCompact ? "justify-center px-1.5" : "gap-2.5 px-2.5"} py-2.5 rounded transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
               isActive
                 ? "bg-gradient-to-r from-[#DCE7F7] via-[#E8EFFB] to-[#F7E6E6]/75 text-[#223A57] border border-[#98B9E8]/60 border-l-4 border-l-[#B65B5B] shadow-sm dark:from-[#1A3863] dark:via-[#162F54] dark:to-[#3D1B27]/85 dark:text-[#EAF1FB] dark:border-[#4A7EC7]/55 dark:border-l-[#E05252]"
                 : "text-light-on-surface-variant hover:bg-[#EAF0F9]/80 hover:text-light-primary dark:hover:bg-[#162F54]/80 dark:hover:text-[#EAF1FB]"
@@ -69,7 +69,7 @@ export function Sidebar({
     <>
       <aside
         className={`hidden lg:flex lg:flex-col shrink-0 min-h-screen bg-light-surface-container-lowest/75 backdrop-blur-xl border-r border-light-surface-bright shadow-sm justify-between relative z-20 transition-[width] duration-surface-enter ease-out ${
-          collapsed ? "w-20 p-3" : "w-64 p-gutter-md"
+          collapsed ? "w-16 p-2.5" : "w-48 p-3"
         }`}
       >
         <div className="flex flex-col gap-gutter-lg">
@@ -133,7 +133,7 @@ export function Sidebar({
             title={collapsed ? "Sair do sistema" : undefined}
             aria-label={collapsed ? "Sair do sistema" : undefined}
             className={`flex items-center ${
-              collapsed ? "justify-center px-2" : "gap-gutter-sm px-3"
+              collapsed ? "justify-center px-1.5" : "gap-2.5 px-2.5"
             } py-2 rounded text-light-on-surface-variant hover:bg-light-secondary-container/60 hover:text-light-secondary transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary`}
           >
             <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">

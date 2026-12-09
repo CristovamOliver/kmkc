@@ -4,15 +4,26 @@ import re
 import zipfile
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 from xml.sax.saxutils import escape
 
+from openpyxl import Workbook
+from openpyxl.drawing.image import Image as XLImage
+from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
+from openpyxl.drawing.xdr import XDRPositiveSize2D
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils.units import pixels_to_EMU
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.platypus import Image as RLImage
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.modules.invoices.models import Invoice
 from app.shared.storage import LocalFileStorage
+
+LOGO_PATH = Path(__file__).resolve().parents[2] / "assets" / "kmkc-logo.png"
 
 STATUS_LABELS = {
     "PAID": "Pago",
@@ -25,11 +36,14 @@ OP_LABELS = {
     "OUTBOUND": "Saída",
 }
 
-RECEIVABLE_RATE = Decimal("0.05")
+DEFAULT_RECEIVABLE_PERCENTAGE = Decimal("5.00")
 
 
-def _calculate_receivable(amount: Decimal) -> Decimal:
-    return (Decimal(amount) * RECEIVABLE_RATE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+def _calculate_receivable(amount: Decimal, percentage: Decimal | None = None) -> Decimal:
+    pct = Decimal(percentage) if percentage is not None else DEFAULT_RECEIVABLE_PERCENTAGE
+    return (Decimal(amount) * pct / Decimal("100")).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
 
 
 def _format_document(raw_doc: str | None) -> str:
@@ -51,6 +65,19 @@ def _format_csv_decimal(value: Decimal) -> str:
     return f"{Decimal(value):.2f}".replace(".", ",")
 
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value: str) -> str:
+    """Neutralize spreadsheet formula injection (DDE/CSV Injection) on text cells."""
+    if not value:
+        return value
+    stripped = value.lstrip(" ")
+    if value.startswith(_CSV_FORMULA_PREFIXES) or stripped.startswith(("=", "+", "-", "@")):
+        return f"'{value}"
+    return value
+
+
 def _resolve_display_party(inv: Invoice) -> tuple[str, str]:
     party = inv.issuer if inv.operation_type == "INBOUND" else (inv.recipient or inv.issuer)
     name = party.legal_name if party and party.legal_name else "—"
@@ -68,7 +95,7 @@ def build_csv_bytes(invoices: list[Invoice]) -> bytes:
             "CNPJ / CPF",
             "Data de emissão",
             "Valor total (R$)",
-            "Valor a receber 5% (R$)",
+            "Valor a receber (R$)",
             "Tipo de operação",
             "Status",
         ]
@@ -80,19 +107,19 @@ def build_csv_bytes(invoices: list[Invoice]) -> bytes:
     for inv in invoices:
         party_name, party_doc = _resolve_display_party(inv)
         amount = Decimal(inv.total_amount)
-        receivable = _calculate_receivable(amount)
+        receivable = _calculate_receivable(amount, inv.receivable_percentage)
         total_sum += amount
         receivable_sum += receivable
 
         writer.writerow(
             [
-                party_name,
-                party_doc,
+                _sanitize_csv_cell(party_name),
+                _sanitize_csv_cell(party_doc),
                 inv.issue_date.strftime("%d/%m/%Y"),
                 _format_csv_decimal(amount),
                 _format_csv_decimal(receivable),
-                OP_LABELS.get(inv.operation_type, inv.operation_type),
-                STATUS_LABELS.get(inv.status, inv.status),
+                _sanitize_csv_cell(OP_LABELS.get(inv.operation_type, inv.operation_type)),
+                _sanitize_csv_cell(STATUS_LABELS.get(inv.status, inv.status)),
             ]
         )
 
@@ -110,16 +137,227 @@ def build_csv_bytes(invoices: list[Invoice]) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")
 
 
+def build_xlsx_bytes(
+    title: str,
+    competence_month: date,
+    invoices: list[Invoice],
+) -> bytes:
+    """Generate formatted Excel (.xlsx) summary spreadsheet with centered KMKC logo and totals."""
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "Resumo Notas Fiscais"
+    ws.views.sheetView[0].showGridLines = False
+
+    col_widths = [
+        ("A", 38),
+        ("B", 20),
+        ("C", 16),
+        ("D", 18),
+        ("E", 20),
+        ("F", 18),
+        ("G", 14),
+    ]
+    for col_letter, width in col_widths:
+        ws.column_dimensions[col_letter].width = width
+
+    white_fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+    white_side = Side(style="thin", color="FFFFFF")
+    clean_header_border = Border(
+        left=white_side, right=white_side, top=white_side, bottom=white_side
+    )
+
+    # Clean white header area (rows 1..7) without visible gridlines in Excel and Apple Numbers
+    for r in range(1, 8):
+        for c in range(1, 8):
+            bg_cell = ws.cell(row=r, column=c)
+            bg_cell.fill = white_fill
+            bg_cell.border = clean_header_border
+
+    # Logo banner merged area (A1:G4)
+    ws.merge_cells("A1:G4")
+    for row_idx in range(1, 5):
+        ws.row_dimensions[row_idx].height = 24
+
+    if LOGO_PATH.is_file():
+        logo = XLImage(str(LOGO_PATH))
+        logo_w_px = 132
+        logo_h_px = 88
+
+        # Center logo horizontally across columns A..G
+        col_pixels = [int(w * 7 + 5) for _, w in col_widths]
+        total_w_px = sum(col_pixels)
+        target_left_px = max(0, (total_w_px - logo_w_px) // 2)
+
+        acc = 0
+        anchor_col = 0
+        col_offset_px = 0
+        for idx, px in enumerate(col_pixels):
+            if acc + px > target_left_px:
+                anchor_col = idx
+                col_offset_px = target_left_px - acc
+                break
+            acc += px
+
+        marker = AnchorMarker(
+            col=anchor_col,
+            colOff=pixels_to_EMU(col_offset_px),
+            row=0,
+            rowOff=pixels_to_EMU(16),
+        )
+        logo.anchor = OneCellAnchor(
+            _from=marker,
+            ext=XDRPositiveSize2D(cx=pixels_to_EMU(logo_w_px), cy=pixels_to_EMU(logo_h_px)),
+        )
+        ws.add_image(logo)
+
+    # Centered title & competence subtitle
+    ws.merge_cells("A5:G5")
+    title_cell = ws["A5"]
+    title_cell.value = _sanitize_csv_cell(f"KMKC Transportes & Turismo — {title}")
+    title_cell.font = Font(name="Calibri", size=13, bold=True, color="022448")
+    title_cell.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[5].height = 24
+
+    ws.merge_cells("A6:G6")
+    sub_cell = ws["A6"]
+    sub_cell.value = (
+        f"Competência: {competence_month.strftime('%m/%Y')}  |  "
+        f"Total de documentos: {len(invoices)}"
+    )
+    sub_cell.font = Font(name="Calibri", size=10, color="475569")
+    sub_cell.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[6].height = 18
+
+    ws.merge_cells("A7:G7")
+    ws.row_dimensions[7].height = 12
+
+    headers = [
+        "Nome / Razão social",
+        "CNPJ / CPF",
+        "Data de emissão",
+        "Valor total (R$)",
+        "Valor a receber (R$)",
+        "Tipo de operação",
+        "Status",
+    ]
+
+    thin_side = Side(style="thin", color="C4C6CF")
+    cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    header_fill = PatternFill(start_color="022448", end_color="022448", fill_type="solid")
+    zebra_fill = PatternFill(start_color="EFF4FF", end_color="EFF4FF", fill_type="solid")
+    total_fill = PatternFill(start_color="DCE9FF", end_color="DCE9FF", fill_type="solid")
+    currency_fmt = 'R$ #,##0.00'
+
+    header_row = 8
+    ws.row_dimensions[header_row].height = 24
+    for col_idx, label in enumerate(headers, start=1):
+        cell = ws.cell(row=header_row, column=col_idx, value=label)
+        cell.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        cell.fill = header_fill
+        cell.border = cell_border
+        if col_idx == 1:
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+        elif col_idx in (4, 5):
+            cell.alignment = Alignment(horizontal="right", vertical="center")
+        else:
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    first_data_row = header_row + 1
+    total_sum = Decimal("0.00")
+    receivable_sum = Decimal("0.00")
+
+    for offset, inv in enumerate(invoices):
+        row_num = first_data_row + offset
+        ws.row_dimensions[row_num].height = 20
+        party_name, party_doc = _resolve_display_party(inv)
+        amount = Decimal(inv.total_amount)
+        receivable = _calculate_receivable(amount, inv.receivable_percentage)
+        total_sum += amount
+        receivable_sum += receivable
+
+        values = [
+            _sanitize_csv_cell(party_name),
+            _sanitize_csv_cell(party_doc),
+            inv.issue_date.strftime("%d/%m/%Y"),
+            float(amount),
+            float(receivable),
+            _sanitize_csv_cell(OP_LABELS.get(inv.operation_type, inv.operation_type)),
+            _sanitize_csv_cell(STATUS_LABELS.get(inv.status, inv.status)),
+        ]
+        is_zebra = offset % 2 == 1
+        for col_idx, val in enumerate(values, start=1):
+            cell = ws.cell(row=row_num, column=col_idx, value=val)
+            cell.font = Font(name="Calibri", size=10, color="0F172A")
+            cell.border = cell_border
+            if is_zebra:
+                cell.fill = zebra_fill
+            if col_idx == 1:
+                cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+            elif col_idx in (4, 5):
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = currency_fmt
+            else:
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    total_row = first_data_row + len(invoices)
+    ws.row_dimensions[total_row].height = 24
+    last_data_row = total_row - 1
+    total_formula = f"=SUM(D{first_data_row}:D{last_data_row})" if invoices else float(total_sum)
+    receivable_formula = (
+        f"=SUM(E{first_data_row}:E{last_data_row})" if invoices else float(receivable_sum)
+    )
+
+    total_values = ["", "", "TOTAL", total_formula, receivable_formula, "", ""]
+    for col_idx, val in enumerate(total_values, start=1):
+        cell = ws.cell(row=total_row, column=col_idx, value=val)
+        cell.font = Font(name="Calibri", size=10, bold=True, color="022448")
+        cell.fill = total_fill
+        cell.border = cell_border
+        if col_idx == 3:
+            cell.alignment = Alignment(horizontal="right", vertical="center")
+        elif col_idx in (4, 5):
+            cell.alignment = Alignment(horizontal="right", vertical="center")
+            cell.number_format = currency_fmt
+        else:
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 def build_zip_bytes(
     invoices: list[Invoice],
     storage: LocalFileStorage,
+    title: str = "Pacote Contábil",
+    competence_month: date | None = None,
     include_xml: bool = True,
     include_pdf: bool = True,
-    include_csv: bool = True,
+    include_csv: bool = False,
+    include_xlsx: bool = False,
+    include_summary_pdf: bool = False,
 ) -> bytes:
-    """Bundle invoice XML, PDF DANFE, and optional CSV summary into an in-memory ZIP archive."""
+    """Bundle selected XML, DANFE PDF, Excel/CSV summary, and PDF summary into a ZIP archive."""
+    comp = competence_month or date.today().replace(day=1)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        if include_xlsx:
+            zf.writestr(
+                "resumo_notas_fiscais.xlsx",
+                build_xlsx_bytes(title, comp, invoices),
+            )
+        if include_summary_pdf:
+            zf.writestr(
+                "resumo_notas_fiscais.pdf",
+                build_pdf_report_bytes(title, comp, invoices),
+            )
         if include_csv:
             zf.writestr("resumo_notas_fiscais.csv", build_csv_bytes(invoices))
         for inv in invoices:
@@ -143,17 +381,37 @@ def build_pdf_report_bytes(
     competence_month: date,
     invoices: list[Invoice],
 ) -> bytes:
-    """Generate a formatted landscape PDF fiscal report mirroring the portal table with totals."""
+    """Generate a formatted landscape PDF fiscal report with centered KMKC logo and totals."""
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
         pagesize=landscape(A4),
         leftMargin=28,
         rightMargin=28,
-        topMargin=28,
+        topMargin=24,
         bottomMargin=28,
     )
     styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "ReportTitle",
+        parent=styles["Title"],
+        alignment=TA_CENTER,
+        fontName="Helvetica-Bold",
+        fontSize=15,
+        leading=18,
+        textColor=colors.HexColor("#022448"),
+        spaceAfter=4,
+    )
+    subtitle_style = ParagraphStyle(
+        "ReportSubtitle",
+        parent=styles["Normal"],
+        alignment=TA_CENTER,
+        fontName="Helvetica",
+        fontSize=9.5,
+        leading=12,
+        textColor=colors.HexColor("#475569"),
+        spaceAfter=12,
+    )
     cell_style = ParagraphStyle(
         "TableCell",
         parent=styles["Normal"],
@@ -162,14 +420,23 @@ def build_pdf_report_bytes(
         leading=10.5,
     )
 
-    elements = [
-        Paragraph(f"<b>KMKC Transportes &amp; Turismo — {escape(title)}</b>", styles["Title"]),
-        Paragraph(
-            f"Competência: {competence_month.strftime('%m/%Y')} | Total de documentos: {len(invoices)}",
-            styles["Normal"],
-        ),
-        Spacer(1, 14),
-    ]
+    elements: list[object] = []
+    if LOGO_PATH.is_file():
+        logo = RLImage(str(LOGO_PATH), width=114, height=76)
+        logo.hAlign = "CENTER"
+        elements.append(logo)
+        elements.append(Spacer(1, 6))
+
+    elements.extend(
+        [
+            Paragraph(f"<b>KMKC Transportes &amp; Turismo — {escape(title)}</b>", title_style),
+            Paragraph(
+                f"Competência: {competence_month.strftime('%m/%Y')} | Total de documentos: {len(invoices)}",
+                subtitle_style,
+            ),
+            Spacer(1, 4),
+        ]
+    )
 
     rows: list[list[object]] = [
         [
@@ -177,7 +444,7 @@ def build_pdf_report_bytes(
             "CNPJ / CPF",
             "Data de emissão",
             "Valor total",
-            "Valor a receber (5%)",
+            "Valor a receber",
             "Tipo de operação",
             "Status",
         ]
@@ -188,7 +455,7 @@ def build_pdf_report_bytes(
     for inv in invoices:
         party_name, party_doc = _resolve_display_party(inv)
         amount = Decimal(inv.total_amount)
-        receivable = _calculate_receivable(amount)
+        receivable = _calculate_receivable(amount, inv.receivable_percentage)
         total_sum += amount
         receivable_sum += receivable
 

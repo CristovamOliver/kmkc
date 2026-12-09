@@ -39,8 +39,8 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener("kmkc:unauthorized", onUnauthorized);
   }, [loadSession]);
 
-  const login = useCallback(async ({ email, password, rememberMe }) => {
-    const data = await authService.login({ email, password, rememberMe });
+  const login = useCallback(async ({ username, password, rememberMe }) => {
+    const data = await authService.login({ username, password, rememberMe });
     setStoredTokens({
       accessToken: data.access_token,
       refreshToken: data.refresh_token,

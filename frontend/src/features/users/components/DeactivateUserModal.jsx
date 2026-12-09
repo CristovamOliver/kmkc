@@ -19,7 +19,7 @@ export function DeactivateUserModal({ targetUser, onClose, onDeactivated }) {
     <Modal
       open={Boolean(targetUser)}
       onClose={onClose}
-      maxWidth="max-w-md"
+      maxWidth="max-w-xl"
       title="Desativar usuário?"
     >
       <div className="px-6 py-4 flex flex-col gap-3">

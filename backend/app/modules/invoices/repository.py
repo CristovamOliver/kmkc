@@ -218,7 +218,7 @@ class InvoiceRepository:
             self._list_query()
             .where(Invoice.deleted_at.is_(None), Invoice.unit_id == unit_id)
             .order_by(Invoice.issue_date.desc(), Invoice.created_at.desc())
-            .limit(5)
+            .limit(10)
         )
         recent_invoices = list((await self.session.execute(recent_stmt)).scalars().all())
         return kpis, [(r[0], r[1]) for r in week_rows], recent_invoices

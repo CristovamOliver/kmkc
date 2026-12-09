@@ -3,13 +3,12 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_session
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_user, oauth2_scheme
+from app.core.rate_limit import extract_client_ip, rate_limit
 from app.modules.auth.schemas import (
-    ForgotPasswordRequest,
     LoginRequest,
     LogoutRequest,
     RefreshTokenRequest,
-    ResetPasswordRequest,
     TokenResponse,
 )
 from app.modules.auth.service import AuthService
@@ -25,16 +24,16 @@ router = APIRouter(prefix="/auth", tags=["Autenticação"])
 async def oauth2_token(
     request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
+    _: None = Depends(rate_limit("auth_login", max_requests=10, window_seconds=60)),
     session: AsyncSession = Depends(get_db_session),
 ) -> TokenResponse:
     """OAuth2 password flow token endpoint (Swagger UI compatible)."""
-    client_ip = request.client.host if request.client else None
     return await AuthService(session).login(
-        email=form_data.username,
+        username=form_data.username,
         password=form_data.password,
         remember_me=False,
         user_agent=request.headers.get("user-agent"),
-        ip_address=client_ip,
+        ip_address=extract_client_ip(request),
     )
 
 
@@ -42,16 +41,16 @@ async def oauth2_token(
 async def login(
     payload: LoginRequest,
     request: Request,
+    _: None = Depends(rate_limit("auth_login", max_requests=10, window_seconds=60)),
     session: AsyncSession = Depends(get_db_session),
 ) -> TokenResponse:
-    """Authenticate user with email, password, and optional persistent session."""
-    client_ip = request.client.host if request.client else None
+    """Authenticate user with username, password, and optional persistent session."""
     return await AuthService(session).login(
-        email=payload.email,
+        username=payload.username,
         password=payload.password,
         remember_me=payload.remember_me,
         user_agent=request.headers.get("user-agent"),
-        ip_address=client_ip,
+        ip_address=extract_client_ip(request),
     )
 
 
@@ -59,24 +58,30 @@ async def login(
 async def refresh_token(
     payload: RefreshTokenRequest,
     request: Request,
+    _: None = Depends(rate_limit("auth_refresh", max_requests=30, window_seconds=60)),
     session: AsyncSession = Depends(get_db_session),
 ) -> TokenResponse:
     """Rotate refresh token and issue a fresh JWT access token."""
-    client_ip = request.client.host if request.client else None
     return await AuthService(session).refresh_session(
         raw_refresh_token=payload.refresh_token,
         user_agent=request.headers.get("user-agent"),
-        ip_address=client_ip,
+        ip_address=extract_client_ip(request),
     )
 
 
 @router.post("/logout", response_model=MessageResponse)
 async def logout(
     payload: LogoutRequest,
+    token: str = Depends(oauth2_scheme),
+    current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> MessageResponse:
-    """Revoke active refresh token."""
-    await AuthService(session).logout(payload.refresh_token)
+    """Revoke active refresh token and immediately invalidate the current access JWT."""
+    await AuthService(session).logout(
+        payload.refresh_token,
+        user_id=current_user.id,
+        raw_access_token=token,
+    )
     return MessageResponse(message="Sessão encerrada com sucesso.")
 
 
@@ -84,25 +89,3 @@ async def logout(
 async def get_me(current_user: User = Depends(get_current_user)) -> UserOut:
     """Return the authenticated user's profile and effective permissions."""
     return to_user_out(current_user)
-
-
-@router.post("/forgot-password", response_model=MessageResponse)
-async def forgot_password(
-    payload: ForgotPasswordRequest,
-    session: AsyncSession = Depends(get_db_session),
-) -> MessageResponse:
-    """Initiate password reset flow without leaking account existence."""
-    await AuthService(session).request_password_reset(payload.email)
-    return MessageResponse(
-        message="Se o e-mail estiver cadastrado, enviaremos instruções para redefinir sua senha."
-    )
-
-
-@router.post("/reset-password", response_model=MessageResponse)
-async def reset_password(
-    payload: ResetPasswordRequest,
-    session: AsyncSession = Depends(get_db_session),
-) -> MessageResponse:
-    """Complete password reset using a valid one-time token."""
-    await AuthService(session).reset_password(payload.token, payload.new_password)
-    return MessageResponse(message="Senha redefinida com sucesso.")

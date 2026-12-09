@@ -28,20 +28,21 @@ def test_jwt_access_token_roundtrip() -> None:
     token, expires_in = create_access_token(
         subject=user_id,
         role="admin",
-        permissions=["invoices:upload", "users:manage"],
     )
-    assert expires_in > 0
+    assert expires_in == 15 * 60
     payload = decode_access_token(token)
     assert payload["sub"] == str(user_id)
     assert payload["role"] == "admin"
-    assert "users:manage" in payload["permissions"]
+    assert payload["iss"] == "kmkc-notas-api"
+    assert payload["aud"] == "kmkc-notas-portal"
+    assert payload["jti"]
+    assert "permissions" not in payload
 
 
 def test_expired_jwt_raises_error() -> None:
     token, _ = create_access_token(
         subject=uuid4(),
         role="user",
-        permissions=[],
         expires_delta=timedelta(seconds=-10),
     )
     with pytest.raises(jwt.ExpiredSignatureError):
@@ -58,6 +59,10 @@ def test_production_rejects_default_or_short_jwt_secret() -> None:
     with pytest.raises(ValidationError):
         Settings(environment="production")
     with pytest.raises(ValidationError):
+        Settings(environment="staging")
+    with pytest.raises(ValidationError):
         Settings(environment="production", jwt_secret_key="too-short")
     prod = Settings(environment="production", jwt_secret_key="a" * 32)
     assert prod.environment == "production"
+    staging = Settings(environment="staging", jwt_secret_key="b" * 32)
+    assert staging.environment == "staging"

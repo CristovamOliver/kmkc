@@ -8,8 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import get_settings
 from app.core.database import Base, get_db_session
+from app.core.rate_limit import reset_rate_limiter
+from app.core.security import reset_revoked_tokens
 from app.main import create_app
-from app.modules.auth.models import PasswordResetToken, RefreshToken  # noqa: F401
+from app.modules.auth.models import RefreshToken  # noqa: F401
 from app.modules.fiscal_parties.models import FiscalParty  # noqa: F401
 from app.modules.invoices.models import Invoice, InvoiceFile, InvoiceStatusHistory  # noqa: F401
 from app.modules.notifications.models import Notification  # noqa: F401
@@ -33,7 +35,10 @@ async def db_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncGe
     storage_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("STORAGE_BASE_DIR", str(storage_dir))
     monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
     get_settings.cache_clear()
+    reset_rate_limiter()
+    reset_revoked_tokens()
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", future=True)
     async with engine.begin() as conn:
@@ -45,6 +50,8 @@ async def db_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncGe
         yield session
 
     await engine.dispose()
+    reset_rate_limiter()
+    reset_revoked_tokens()
     get_settings.cache_clear()
 
 
@@ -63,11 +70,11 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
         yield async_client
 
 
-async def login_as(client: AsyncClient, email: str, password: str) -> dict[str, Any]:
+async def login_as(client: AsyncClient, username: str, password: str) -> dict[str, Any]:
     """Helper to authenticate and return token response payload."""
     resp = await client.post(
         "/api/v1/auth/login",
-        json={"email": email, "password": password, "remember_me": True},
+        json={"username": username, "password": password, "remember_me": True},
     )
     assert resp.status_code == 200, resp.text
     return resp.json()

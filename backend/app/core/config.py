@@ -36,10 +36,13 @@ class Settings(BaseSettings):
     # Security / JWT
     jwt_secret_key: str = Field(default=_DEFAULT_JWT_SECRET)
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 30
+    jwt_issuer: str = "kmkc-notas-api"
+    jwt_audience: str = "kmkc-notas-portal"
+    access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
     refresh_token_remember_days: int = 30
-    password_reset_expire_minutes: int = 30
+    rate_limit_enabled: bool = True
+    trust_proxy_headers: bool = False
 
     # CORS & Frontend URL
     cors_origins: list[str] = Field(
@@ -52,29 +55,21 @@ class Settings(BaseSettings):
     max_upload_size_bytes: int = 60 * 1024 * 1024  # 60 MB
     max_batch_upload_files: int = 10
 
-    # SMTP (optional; logs reset link in development when host is empty)
-    smtp_host: str = ""
-    smtp_port: int = 587
-    smtp_user: str = ""
-    smtp_password: str = ""
-    smtp_from_email: str = "no-reply@kmkctransportes.com.br"
-    smtp_use_tls: bool = True
-
     # Initial Matriz / Admin seed configuration
     matriz_legal_name: str = "KMKC Transportes & Turismo Ltda"
     matriz_trade_name: str = "Matriz — KMKC Transportes"
     matriz_cnpj: str = "09876543000121"
     seed_admin_name: str = "Lucas Oliveira"
-    seed_admin_email: str = "lucas.oliveira@kmkctransportes.com.br"
+    seed_admin_username: str = "lucasoliveira"
     seed_admin_password: str = "Kmkc@2026!"
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
-        """Reject insecure default JWT secrets when running in production."""
-        if self.environment == "production":
+        """Reject insecure default JWT secrets when running in production or staging."""
+        if self.environment in ("production", "staging"):
             if self.jwt_secret_key == _DEFAULT_JWT_SECRET or len(self.jwt_secret_key) < 32:
                 raise ValueError(
-                    "JWT_SECRET_KEY deve ser configurada com pelo menos 32 caracteres em produção."
+                    "JWT_SECRET_KEY deve ser configurada com pelo menos 32 caracteres em produção/homologação."
                 )
         return self
 

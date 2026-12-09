@@ -50,7 +50,7 @@ export function AppShell({
           onSearchSubmit={onSearchSubmit}
           showSearch={showSearch}
         />
-        <main className="flex-1 p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-lg max-w-[1480px] w-full mx-auto">
           {children}
         </main>
       </div>

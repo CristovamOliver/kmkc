@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -8,7 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import NotFoundException, ValidationAppException
 from app.modules.invoices.repository import InvoiceRepository
 from app.modules.notifications.repository import NotificationRepository
-from app.modules.reports.generator import build_csv_bytes, build_pdf_report_bytes, build_zip_bytes
+from app.modules.reports.generator import (
+    build_csv_bytes,
+    build_pdf_report_bytes,
+    build_xlsx_bytes,
+    build_zip_bytes,
+)
 from app.modules.reports.models import FiscalReport
 from app.modules.reports.repository import ReportRepository
 from app.modules.reports.schemas import (
@@ -136,23 +142,58 @@ class ReportService:
             raw_bytes = build_pdf_report_bytes(payload.title, competence, invoices)
             include_xml, include_pdf, include_csv = False, True, False
         else:
-            if not (payload.include_xml or payload.include_pdf or payload.include_csv):
-                raise ValidationAppException(
-                    "Selecione ao menos um tipo de conteúdo (XML, PDF ou CSV) para exportar."
+            has_any = any(
+                (
+                    payload.include_xml,
+                    payload.include_pdf,
+                    payload.include_csv,
+                    payload.include_xlsx,
+                    payload.include_summary_pdf,
                 )
-            export_format = "ZIP"
-            raw_bytes = build_zip_bytes(
-                invoices,
-                storage=self.storage,
-                include_xml=payload.include_xml,
-                include_pdf=payload.include_pdf,
-                include_csv=payload.include_csv,
             )
-            include_xml, include_pdf, include_csv = (
-                payload.include_xml,
-                payload.include_pdf,
-                payload.include_csv,
+            if not has_any:
+                raise ValidationAppException(
+                    "Selecione ao menos um tipo de conteúdo (XML, DANFE PDF, Excel ou PDF resumo) para exportar."
+                )
+
+            only_summary_pdf = (
+                payload.include_summary_pdf
+                and not payload.include_xml
+                and not payload.include_pdf
+                and not payload.include_csv
+                and not payload.include_xlsx
             )
+            only_xlsx = (
+                payload.include_xlsx
+                and not payload.include_xml
+                and not payload.include_pdf
+                and not payload.include_csv
+                and not payload.include_summary_pdf
+            )
+
+            if only_summary_pdf:
+                export_format = "PDF"
+                raw_bytes = build_pdf_report_bytes(payload.title, competence, invoices)
+            elif only_xlsx:
+                export_format = "XLSX"
+                raw_bytes = build_xlsx_bytes(payload.title, competence, invoices)
+            else:
+                export_format = "ZIP"
+                raw_bytes = build_zip_bytes(
+                    invoices,
+                    storage=self.storage,
+                    title=payload.title,
+                    competence_month=competence,
+                    include_xml=payload.include_xml,
+                    include_pdf=payload.include_pdf,
+                    include_csv=payload.include_csv,
+                    include_xlsx=payload.include_xlsx,
+                    include_summary_pdf=payload.include_summary_pdf,
+                )
+
+            include_xml = payload.include_xml
+            include_pdf = payload.include_pdf or payload.include_summary_pdf
+            include_csv = payload.include_csv or payload.include_xlsx
 
         storage_path, _, size_bytes = self.storage.save_bytes(
             subfolder=f"reports/{competence.strftime('%Y-%m')}",
@@ -220,10 +261,11 @@ class ReportService:
         ext = report.export_format.lower()
         mime_map = {
             "csv": "text/csv; charset=utf-8",
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "zip": "application/zip",
             "pdf": "application/pdf",
         }
-        safe_title = report.title.lower().replace(" ", "_")
+        safe_title = re.sub(r"[^a-zA-Z0-9_-]+", "_", report.title.lower()).strip("_")[:80] or "relatorio"
         return path, f"{safe_title}_{report.competence_month.strftime('%Y_%m')}.{ext}", mime_map[ext]
 
     async def delete_report(self, report_id: UUID, actor: User) -> None:

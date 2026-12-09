@@ -37,7 +37,7 @@ class FiscalReport(Base):
             "template_type IN ('GENERAL_CSV', 'ACCOUNTING_ZIP', 'PENDING_AUDIT_PDF', 'CUSTOM_EXPORT')",
             name="template",
         ),
-        CheckConstraint("export_format IN ('CSV', 'ZIP', 'PDF')", name="format"),
+        CheckConstraint("export_format IN ('CSV', 'XLSX', 'ZIP', 'PDF')", name="format"),
         CheckConstraint(
             "total_invoices >= 0 AND total_amount >= 0 AND file_size_bytes >= 0",
             name="totals",
