@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/Button";
 import { Modal } from "../../../components/ui/Modal";
 import { useAsyncAction } from "../../../hooks/useAsyncAction";
-import { reportsService } from "../../../services/reportsService";
-import { buildCompetenceOptions, triggerBlobDownload } from "../../../utils/formatters";
+import { useReportJobs } from "../../../store/ReportJobsContext";
+import { buildCompetenceOptions } from "../../../utils/formatters";
 
 export function ExportReportModal({ open, defaultCompetence, onClose, onGenerated }) {
   const { loading, error, run } = useAsyncAction();
+  const { enqueueReportJob } = useReportJobs();
   const competenceOptions = useMemo(() => buildCompetenceOptions(12), []);
 
   const [competence, setCompetence] = useState(
@@ -35,7 +36,7 @@ export function ExportReportModal({ open, defaultCompetence, onClose, onGenerate
     e.preventDefault();
     if (!hasContentSelected) return;
     await run(async () => {
-      const report = await reportsService.generateExport({
+      const queuedReport = await enqueueReportJob({
         title,
         template_type: "CUSTOM_EXPORT",
         competence_month: competence,
@@ -47,13 +48,7 @@ export function ExportReportModal({ open, defaultCompetence, onClose, onGenerate
         include_xlsx: includeXlsx,
         include_summary_pdf: includeSummaryPdf,
       });
-      const res = await reportsService.downloadReport(report.id);
-      const ext = (report.export_format || "zip").toLowerCase();
-      const baseName = (report.title || title || "pacote_contabil")
-        .toLowerCase()
-        .replace(/\s+/g, "_");
-      triggerBlobDownload(res.data, `${baseName}.${ext}`);
-      onGenerated?.(report);
+      onGenerated?.(queuedReport);
       onClose();
     });
   };
@@ -64,7 +59,7 @@ export function ExportReportModal({ open, defaultCompetence, onClose, onGenerate
       onClose={onClose}
       maxWidth="max-w-2xl"
       title="Exportar Pacote Contábil"
-      subtitle="Selecione os arquivos e o período desejado para exportação."
+      subtitle="O arquivo será gerado em segundo plano para você continuar usando o portal normalmente."
     >
       <form onSubmit={handleSubmit} className="px-6 py-5 flex flex-col gap-gutter-md">
         {error ? (
@@ -163,7 +158,7 @@ export function ExportReportModal({ open, defaultCompetence, onClose, onGenerate
             Cancelar
           </Button>
           <Button variant="primary" type="submit" disabled={loading || !hasContentSelected}>
-            {loading ? "Exportando..." : "Exportar e baixar"}
+            {loading ? "Solicitando..." : "Gerar em segundo plano"}
           </Button>
         </footer>
       </form>

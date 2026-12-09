@@ -80,7 +80,7 @@ class InvoiceRepository:
         competence_month: date | None = None,
         invoice_number: str | None = None,
         search: str | None = None,
-        sort_by: str = "issue_date",
+        sort_by: str = "created_at",
         sort_dir: str = "desc",
     ) -> tuple[list[Invoice], int]:
         filters = [Invoice.deleted_at.is_(None), Invoice.unit_id == unit_id]
@@ -120,7 +120,7 @@ class InvoiceRepository:
             "total_amount": Invoice.total_amount,
             "created_at": Invoice.created_at,
             "invoice_number": Invoice.invoice_number,
-        }.get(sort_by, Invoice.issue_date)
+        }.get(sort_by, Invoice.created_at)
         order_expr = sort_column.desc() if sort_dir == "desc" else sort_column.asc()
 
         stmt = (
@@ -153,7 +153,7 @@ class InvoiceRepository:
         if status:
             filters.append(Invoice.status == status)
 
-        stmt = self._base_query().where(*filters).order_by(Invoice.issue_date.desc())
+        stmt = self._base_query().where(*filters).order_by(Invoice.created_at.desc())
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def get_dashboard_metrics(
@@ -217,7 +217,7 @@ class InvoiceRepository:
         recent_stmt = (
             self._list_query()
             .where(Invoice.deleted_at.is_(None), Invoice.unit_id == unit_id)
-            .order_by(Invoice.issue_date.desc(), Invoice.created_at.desc())
+            .order_by(Invoice.created_at.desc())
             .limit(10)
         )
         recent_invoices = list((await self.session.execute(recent_stmt)).scalars().all())

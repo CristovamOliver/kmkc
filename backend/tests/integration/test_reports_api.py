@@ -1,5 +1,7 @@
 import io
 import zipfile
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from httpx import AsyncClient
 from openpyxl import load_workbook
@@ -8,12 +10,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.security import hash_password
+from app.modules.reports.models import FiscalReport
+from app.modules.reports.repository import ReportRepository
 from app.modules.users.models import CompanyUnit, Department, Role, User
+from app.worker.report_processor import process_next_pending_report
 from tests.conftest import login_as
 from tests.unit.test_invoice_parser import SAMPLE_NFE_XML
 
 
-async def test_reports_summary_and_export_history(client: AsyncClient) -> None:
+async def _drain_report_queue(db_session: AsyncSession) -> int:
+    processed = 0
+    while await process_next_pending_report(db_session) is not None:
+        processed += 1
+    return processed
+
+
+async def test_reports_summary_and_async_worker_exports(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
     settings = get_settings()
     tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
@@ -26,6 +40,21 @@ async def test_reports_summary_and_export_history(client: AsyncClient) -> None:
     )
     assert upload_resp.status_code == 201
 
+    # Upload a second invoice whose issue_date is in a previous month (Nov 2026),
+    # verifying that competence_month still uses the upload date (current month)
+    nov_xml = SAMPLE_NFE_XML.replace(b"<nNF>4128</nNF>", b"<nNF>4129</nNF>").replace(
+        b"35261212345678000190550010000041281029384756",
+        b"35261112345678000190550010000041291029384757",
+    )
+    upload_nov_resp = await client.post(
+        "/api/v1/invoices",
+        headers=headers,
+        files={"file": ("nfe_4129.xml", nov_xml, "application/xml")},
+        data={"initial_status": "PAID", "issue_date": "2026-11-26T10:00:00-03:00"},
+    )
+    assert upload_nov_resp.status_code == 201
+    assert upload_nov_resp.json()["competence_month"] == "2026-12-01"
+
     summary_resp = await client.get(
         "/api/v1/reports/summary",
         headers=headers,
@@ -33,10 +62,10 @@ async def test_reports_summary_and_export_history(client: AsyncClient) -> None:
     )
     assert summary_resp.status_code == 200
     summary_data = summary_resp.json()
-    assert summary_data["total_count"] == 1
+    assert summary_data["total_count"] == 2
     assert [c["label"] for c in summary_data["composition"]] == ["NF-e Entrada", "NF-e Saída"]
 
-    # Export CSV
+    # Enqueue CSV job -> returns 202 Accepted immediately with PENDING status
     csv_resp = await client.post(
         "/api/v1/reports/export",
         headers=headers,
@@ -48,10 +77,16 @@ async def test_reports_summary_and_export_history(client: AsyncClient) -> None:
             "document_filter": "ALL",
         },
     )
-    assert csv_resp.status_code == 201
-    report_id = csv_resp.json()["id"]
+    assert csv_resp.status_code == 202
+    csv_job = csv_resp.json()
+    report_id = csv_job["id"]
+    assert csv_job["status"] == "PENDING"
 
-    # Export ZIP (XML + DANFE PDF + Excel XLSX + Summary PDF)
+    # Downloading while still PENDING must return 409 Conflict
+    premature_dl = await client.get(f"/api/v1/reports/{report_id}/download", headers=headers)
+    assert premature_dl.status_code == 409
+
+    # Enqueue ZIP (XML + DANFE PDF + Excel XLSX + Summary PDF)
     zip_resp = await client.post(
         "/api/v1/reports/export",
         headers=headers,
@@ -66,17 +101,11 @@ async def test_reports_summary_and_export_history(client: AsyncClient) -> None:
             "include_summary_pdf": True,
         },
     )
-    assert zip_resp.status_code == 201
+    assert zip_resp.status_code == 202
     assert zip_resp.json()["export_format"] == "ZIP"
-    zip_dl = await client.get(f"/api/v1/reports/{zip_resp.json()['id']}/download", headers=headers)
-    assert zip_dl.status_code == 200
-    with zipfile.ZipFile(io.BytesIO(zip_dl.content)) as zf:
-        names = set(zf.namelist())
-        assert "resumo_notas_fiscais.xlsx" in names
-        assert "resumo_notas_fiscais.pdf" in names
-        assert zf.read("resumo_notas_fiscais.pdf").startswith(b"%PDF-")
+    assert zip_resp.json()["status"] == "PENDING"
 
-    # Direct Excel (.xlsx) summary export with embedded centered KMKC logo
+    # Enqueue direct Excel (.xlsx) summary export with embedded centered KMKC logo
     xlsx_resp = await client.post(
         "/api/v1/reports/export",
         headers=headers,
@@ -91,21 +120,10 @@ async def test_reports_summary_and_export_history(client: AsyncClient) -> None:
             "include_summary_pdf": False,
         },
     )
-    assert xlsx_resp.status_code == 201
+    assert xlsx_resp.status_code == 202
     assert xlsx_resp.json()["export_format"] == "XLSX"
-    xlsx_dl = await client.get(f"/api/v1/reports/{xlsx_resp.json()['id']}/download", headers=headers)
-    assert xlsx_dl.status_code == 200
-    wb = load_workbook(io.BytesIO(xlsx_dl.content))
-    ws = wb.active
-    assert ws is not None
-    assert len(ws._images) == 1
-    assert ws["A8"].value == "Nome / Razão social"
-    assert ws["A9"].value == "Auto Pecas Meridional Ltda"
-    assert ws["D9"].value == 3480.0
-    assert ws["E9"].value == 174.0
-    assert ws["C10"].value == "TOTAL"
 
-    # Direct Summary PDF export
+    # Enqueue direct Summary PDF export
     summary_pdf_resp = await client.post(
         "/api/v1/reports/export",
         headers=headers,
@@ -120,23 +138,10 @@ async def test_reports_summary_and_export_history(client: AsyncClient) -> None:
             "include_summary_pdf": True,
         },
     )
-    assert summary_pdf_resp.status_code == 201
+    assert summary_pdf_resp.status_code == 202
     assert summary_pdf_resp.json()["export_format"] == "PDF"
-    summary_pdf_dl = await client.get(
-        f"/api/v1/reports/{summary_pdf_resp.json()['id']}/download", headers=headers
-    )
-    assert summary_pdf_dl.status_code == 200
-    assert summary_pdf_dl.content.startswith(b"%PDF-")
 
-    # Download CSV report file and verify new table columns + default 5% receivable + TOTAL row
-    dl_resp = await client.get(f"/api/v1/reports/{report_id}/download", headers=headers)
-    assert dl_resp.status_code == 200
-    csv_text = dl_resp.content.decode("utf-8-sig")
-    assert "Nome / Razão social;CNPJ / CPF;Data de emissão;Valor total (R$);Valor a receber (R$);Tipo de operação;Status" in csv_text
-    assert "Auto Pecas Meridional Ltda;12.345.678/0001-90;04/12/2026;3480,00;174,00;Entrada;Pago" in csv_text
-    assert ";;TOTAL;3480,00;174,00;;" in csv_text
-
-    # Export Pending Audit PDF and verify valid PDF bytes
+    # Enqueue Pending Audit PDF
     pdf_resp = await client.post(
         "/api/v1/reports/export",
         headers=headers,
@@ -148,7 +153,60 @@ async def test_reports_summary_and_export_history(client: AsyncClient) -> None:
             "document_filter": "ALL",
         },
     )
-    assert pdf_resp.status_code == 201
+    assert pdf_resp.status_code == 202
+
+    # Run background worker over all 5 queued jobs
+    assert await _drain_report_queue(db_session) == 5
+
+    # Verify status polling endpoint reports COMPLETED
+    status_resp = await client.get(f"/api/v1/reports/{xlsx_resp.json()['id']}", headers=headers)
+    assert status_resp.status_code == 200
+    assert status_resp.json()["status"] == "COMPLETED"
+    assert status_resp.json()["total_invoices"] == 2
+    assert status_resp.json()["file_size_bytes"] > 0
+
+    # Verify ZIP contents
+    zip_dl = await client.get(f"/api/v1/reports/{zip_resp.json()['id']}/download", headers=headers)
+    assert zip_dl.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(zip_dl.content)) as zf:
+        names = set(zf.namelist())
+        assert "resumo_notas_fiscais.xlsx" in names
+        assert "resumo_notas_fiscais.pdf" in names
+        assert zf.read("resumo_notas_fiscais.pdf").startswith(b"%PDF-")
+
+    # Verify Excel (.xlsx) contents + embedded centered KMKC logo + gridlines disabled
+    xlsx_dl = await client.get(f"/api/v1/reports/{xlsx_resp.json()['id']}/download", headers=headers)
+    assert xlsx_dl.status_code == 200
+    wb = load_workbook(io.BytesIO(xlsx_dl.content))
+    ws = wb.active
+    assert ws is not None
+    assert ws.views.sheetView[0].showGridLines is False
+    assert len(ws._images) == 1
+    assert ws["A8"].value == "Nome / Razão social"
+    assert ws["A9"].value == "Auto Pecas Meridional Ltda"
+    assert ws["D9"].value == 3480.0
+    assert ws["E9"].value == 174.0
+    assert ws["D10"].value == 3480.0
+    assert ws["E10"].value == 174.0
+    assert ws["C11"].value == "TOTAL"
+
+    # Verify direct Summary PDF
+    summary_pdf_dl = await client.get(
+        f"/api/v1/reports/{summary_pdf_resp.json()['id']}/download", headers=headers
+    )
+    assert summary_pdf_dl.status_code == 200
+    assert summary_pdf_dl.content.startswith(b"%PDF-")
+
+    # Verify CSV report file
+    dl_resp = await client.get(f"/api/v1/reports/{report_id}/download", headers=headers)
+    assert dl_resp.status_code == 200
+    csv_text = dl_resp.content.decode("utf-8-sig")
+    assert "Nome / Razão social;CNPJ / CPF;Data de emissão;Valor total (R$);Valor a receber (R$);Tipo de operação;Status" in csv_text
+    assert "Auto Pecas Meridional Ltda;12.345.678/0001-90;04/12/2026;3480,00;174,00;Entrada;Pago" in csv_text
+    assert "Auto Pecas Meridional Ltda;12.345.678/0001-90;26/11/2026;3480,00;174,00;Entrada;Pago" in csv_text
+    assert ";;TOTAL;6960,00;348,00;;" in csv_text
+
+    # Verify Pending Audit PDF
     pdf_dl = await client.get(f"/api/v1/reports/{pdf_resp.json()['id']}/download", headers=headers)
     assert pdf_dl.status_code == 200
     assert pdf_dl.content.startswith(b"%PDF-")
@@ -161,7 +219,7 @@ async def test_reports_history_delete_and_bulk_delete_admin_only(
     admin_tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     admin_headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
 
-    # Generate 3 reports
+    # Enqueue 3 reports and process them via worker
     report_ids: list[str] = []
     for idx in range(3):
         resp = await client.post(
@@ -175,8 +233,10 @@ async def test_reports_history_delete_and_bulk_delete_admin_only(
                 "document_filter": "ALL",
             },
         )
-        assert resp.status_code == 201
+        assert resp.status_code == 202
         report_ids.append(resp.json()["id"])
+
+    assert await _drain_report_queue(db_session) == 3
 
     # Create a standard (non-admin) user in the same unit
     unit = (await db_session.execute(select(CompanyUnit))).scalars().first()
@@ -236,7 +296,9 @@ async def test_reports_history_delete_and_bulk_delete_admin_only(
     assert hist_resp.json()["total"] == 0
 
 
-async def test_csv_export_neutralizes_formula_injection(client: AsyncClient) -> None:
+async def test_csv_export_neutralizes_formula_injection(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
     settings = get_settings()
     tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
@@ -264,9 +326,59 @@ async def test_csv_export_neutralizes_formula_injection(client: AsyncClient) -> 
             "document_filter": "ALL",
         },
     )
-    assert csv_resp.status_code == 201
+    assert csv_resp.status_code == 202
+    assert await _drain_report_queue(db_session) == 1
+
     dl_resp = await client.get(f"/api/v1/reports/{csv_resp.json()['id']}/download", headers=headers)
     assert dl_resp.status_code == 200
     csv_text = dl_resp.content.decode("utf-8-sig")
     assert "'=CMD|' /C calc'!A0;" in csv_text
     assert ".." not in dl_resp.headers.get("content-disposition", "")
+
+
+async def test_stale_processing_report_job_is_requeued_and_completed(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    settings = get_settings()
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    resp = await client.post(
+        "/api/v1/reports/export",
+        headers=headers,
+        json={
+            "title": "Recuperacao Worker",
+            "template_type": "CUSTOM_EXPORT",
+            "competence_month": "2026-12-01",
+            "include_xml": False,
+            "include_pdf": False,
+            "include_csv": False,
+            "include_xlsx": True,
+            "include_summary_pdf": False,
+        },
+    )
+    assert resp.status_code == 202
+    report_id = UUID(resp.json()["id"])
+
+    # Simulate a worker crash mid-processing 20 minutes ago
+    report = (
+        await db_session.execute(select(FiscalReport).where(FiscalReport.id == report_id))
+    ).scalar_one()
+    report.status = "PROCESSING"
+    report.attempts = 1
+    report.started_at = datetime.now(UTC) - timedelta(minutes=20)
+    await db_session.commit()
+
+    # Stale sweep requeues it back to PENDING
+    requeued, failed = await ReportRepository(db_session).recover_stale_processing(
+        cutoff=datetime.now(UTC) - timedelta(minutes=10), max_attempts=3
+    )
+    await db_session.commit()
+    assert requeued == 1
+    assert failed == 0
+
+    # Worker picks up the requeued job and completes it
+    assert await _drain_report_queue(db_session) == 1
+    status_resp = await client.get(f"/api/v1/reports/{report_id}", headers=headers)
+    assert status_resp.status_code == 200
+    assert status_resp.json()["status"] == "COMPLETED"

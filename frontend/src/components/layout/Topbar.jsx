@@ -28,6 +28,9 @@ export function Topbar({
 
   useEffect(() => {
     loadNotifications();
+    const onRefresh = () => loadNotifications();
+    window.addEventListener("kmkc:notifications-refresh", onRefresh);
+    return () => window.removeEventListener("kmkc:notifications-refresh", onRefresh);
   }, []);
 
   useEffect(() => {

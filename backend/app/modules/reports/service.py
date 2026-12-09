@@ -6,15 +6,8 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundException, ValidationAppException
+from app.core.exceptions import ConflictException, NotFoundException, ValidationAppException
 from app.modules.invoices.repository import InvoiceRepository
-from app.modules.notifications.repository import NotificationRepository
-from app.modules.reports.generator import (
-    build_csv_bytes,
-    build_pdf_report_bytes,
-    build_xlsx_bytes,
-    build_zip_bytes,
-)
 from app.modules.reports.models import FiscalReport
 from app.modules.reports.repository import ReportRepository
 from app.modules.reports.schemas import (
@@ -30,7 +23,7 @@ from app.shared.schemas import PaginatedResponse
 from app.shared.storage import LocalFileStorage
 
 
-def _map_document_filter(document_filter: str) -> tuple[str | None, str | None]:
+def map_document_filter(document_filter: str) -> tuple[str | None, str | None]:
     if document_filter == "NFE_INBOUND":
         return "NFE", "INBOUND"
     if document_filter == "NFE_OUTBOUND":
@@ -40,29 +33,32 @@ def _map_document_filter(document_filter: str) -> tuple[str | None, str | None]:
     return None, None
 
 
-def _to_report_out(report: FiscalReport) -> FiscalReportOut:
+def to_report_out(report: FiscalReport) -> FiscalReportOut:
     return FiscalReportOut(
         id=report.id,
         title=report.title,
         template_type=report.template_type,
         export_format=report.export_format,  # type: ignore[arg-type]
+        status=report.status,  # type: ignore[arg-type]
         competence_month=report.competence_month,
         total_invoices=report.total_invoices,
         total_amount=report.total_amount,
         file_size_bytes=report.file_size_bytes,
+        error_message=report.error_message,
         generated_by_name=report.generator.full_name,
+        started_at=report.started_at,
+        completed_at=report.completed_at,
         created_at=report.created_at,
     )
 
 
 class ReportService:
-    """Business logic for fiscal summaries and accounting export generation."""
+    """Business logic for fiscal summaries and asynchronous report job scheduling."""
 
     def __init__(self, session: AsyncSession, storage: LocalFileStorage | None = None) -> None:
         self.session = session
         self.invoice_repo = InvoiceRepository(session)
         self.report_repo = ReportRepository(session)
-        self.notif_repo = NotificationRepository(session)
         self.storage = storage or LocalFileStorage()
 
     async def get_summary(
@@ -73,7 +69,7 @@ class ReportService:
         document_filter: str = "ALL",
         status_filter: str = "ALL",
     ) -> ReportsSummaryOut:
-        fiscal_model, op_type = _map_document_filter(document_filter)
+        fiscal_model, op_type = map_document_filter(document_filter)
         status_val = None if status_filter == "ALL" else status_filter
         metrics = await self.invoice_repo.get_summary_metrics(
             unit_id=unit_id,
@@ -118,29 +114,27 @@ class ReportService:
             composition=composition,
         )
 
-    async def generate_report(self, actor: User, payload: ReportGenerateIn) -> FiscalReportOut:
+    async def enqueue_report(self, actor: User, payload: ReportGenerateIn) -> FiscalReportOut:
+        """Validate and atomically enqueue a report job for background worker processing."""
         competence = payload.competence_month.replace(day=1)
-        fiscal_model, op_type = _map_document_filter(payload.document_filter)
         status_val = None if payload.status_filter == "ALL" else payload.status_filter
         if payload.template_type == "PENDING_AUDIT_PDF":
             status_val = "PENDING"
 
-        invoices = await self.invoice_repo.list_for_export(
-            unit_id=actor.unit_id,
-            competence_month=competence,
-            fiscal_model=fiscal_model,
-            operation_type=op_type,
-            status=status_val,
-        )
-
         if payload.template_type == "GENERAL_CSV":
             export_format = "CSV"
-            raw_bytes = build_csv_bytes(invoices)
-            include_xml, include_pdf, include_csv = False, False, True
+            include_xml = False
+            include_pdf = False
+            include_csv = True
+            include_xlsx = False
+            include_summary_pdf = False
         elif payload.template_type == "PENDING_AUDIT_PDF":
             export_format = "PDF"
-            raw_bytes = build_pdf_report_bytes(payload.title, competence, invoices)
-            include_xml, include_pdf, include_csv = False, True, False
+            include_xml = False
+            include_pdf = False
+            include_csv = False
+            include_xlsx = False
+            include_summary_pdf = True
         else:
             has_any = any(
                 (
@@ -173,72 +167,53 @@ class ReportService:
 
             if only_summary_pdf:
                 export_format = "PDF"
-                raw_bytes = build_pdf_report_bytes(payload.title, competence, invoices)
             elif only_xlsx:
                 export_format = "XLSX"
-                raw_bytes = build_xlsx_bytes(payload.title, competence, invoices)
             else:
                 export_format = "ZIP"
-                raw_bytes = build_zip_bytes(
-                    invoices,
-                    storage=self.storage,
-                    title=payload.title,
-                    competence_month=competence,
-                    include_xml=payload.include_xml,
-                    include_pdf=payload.include_pdf,
-                    include_csv=payload.include_csv,
-                    include_xlsx=payload.include_xlsx,
-                    include_summary_pdf=payload.include_summary_pdf,
-                )
 
             include_xml = payload.include_xml
-            include_pdf = payload.include_pdf or payload.include_summary_pdf
-            include_csv = payload.include_csv or payload.include_xlsx
+            include_pdf = payload.include_pdf
+            include_csv = payload.include_csv
+            include_xlsx = payload.include_xlsx
+            include_summary_pdf = payload.include_summary_pdf
 
-        storage_path, _, size_bytes = self.storage.save_bytes(
-            subfolder=f"reports/{competence.strftime('%Y-%m')}",
-            extension=export_format.lower(),
-            content=raw_bytes,
+        entity = FiscalReport(
+            unit_id=actor.unit_id,
+            generated_by=actor.id,
+            title=payload.title.strip(),
+            template_type=payload.template_type,
+            export_format=export_format,
+            status="PENDING",
+            competence_month=competence,
+            filters_applied={
+                "status_filter": status_val or "ALL",
+                "document_filter": payload.document_filter,
+            },
+            include_xml=include_xml,
+            include_pdf=include_pdf,
+            include_csv=include_csv,
+            include_xlsx=include_xlsx,
+            include_summary_pdf=include_summary_pdf,
+            total_invoices=0,
+            total_amount=Decimal("0.00"),
+            storage_path=None,
+            file_size_bytes=0,
+            attempts=0,
         )
-        total_amount = sum((Decimal(i.total_amount) for i in invoices), Decimal("0.00"))
-
-        try:
-            entity = FiscalReport(
-                unit_id=actor.unit_id,
-                generated_by=actor.id,
-                title=payload.title.strip(),
-                template_type=payload.template_type,
-                export_format=export_format,
-                competence_month=competence,
-                filters_applied={
-                    "status_filter": status_val or "ALL",
-                    "document_filter": payload.document_filter,
-                },
-                include_xml=include_xml,
-                include_pdf=include_pdf,
-                include_csv=include_csv,
-                total_invoices=len(invoices),
-                total_amount=total_amount,
-                storage_path=storage_path,
-                file_size_bytes=size_bytes,
-            )
-            await self.report_repo.create(entity)
-            await self.notif_repo.create(
-                user_id=actor.id,
-                invoice_id=None,
-                category="REPORT_READY",
-                title=f"Relatório pronto: {payload.title}",
-                message=f"Exportação {export_format} ({len(invoices)} notas) disponível para download.",
-            )
-            await self.session.commit()
-        except Exception:
-            await self.session.rollback()
-            self.storage.delete_if_exists(storage_path)
-            raise
+        await self.report_repo.create(entity)
+        await self.report_repo.notify_worker(entity.id)
+        await self.session.commit()
 
         saved = await self.report_repo.get_by_id(entity.id)
         assert saved is not None
-        return _to_report_out(saved)
+        return to_report_out(saved)
+
+    async def get_report_status(self, report_id: UUID, unit_id: UUID) -> FiscalReportOut:
+        report = await self.report_repo.get_by_id(report_id, unit_id=unit_id)
+        if not report:
+            raise NotFoundException("Relatório não encontrado.")
+        return to_report_out(report)
 
     async def list_history(
         self, unit_id: UUID, page: int, page_size: int
@@ -247,7 +222,7 @@ class ReportService:
             unit_id=unit_id, page=page, page_size=page_size
         )
         return PaginatedResponse.create(
-            items=[_to_report_out(r) for r in items],
+            items=[to_report_out(r) for r in items],
             total=total,
             page=page,
             page_size=page_size,
@@ -257,6 +232,17 @@ class ReportService:
         report = await self.report_repo.get_by_id(report_id, unit_id=unit_id)
         if not report:
             raise NotFoundException("Relatório não encontrado.")
+        if report.status in ("PENDING", "PROCESSING"):
+            raise ConflictException(
+                "O relatório ainda está sendo processado em segundo plano. Aguarde a conclusão."
+            )
+        if report.status == "FAILED":
+            raise ConflictException(
+                report.error_message or "Falha ao processar este relatório em segundo plano."
+            )
+        if not report.storage_path:
+            raise NotFoundException("Arquivo do relatório não disponível.")
+
         path = self.storage.get_file_path(report.storage_path)
         ext = report.export_format.lower()
         mime_map = {
@@ -275,7 +261,8 @@ class ReportService:
         storage_path = report.storage_path
         await self.report_repo.delete_many([report])
         await self.session.commit()
-        self.storage.delete_if_exists(storage_path)
+        if storage_path:
+            self.storage.delete_if_exists(storage_path)
 
     async def bulk_delete_reports(
         self, payload: ReportBulkDeleteIn, actor: User
@@ -291,7 +278,7 @@ class ReportService:
                 report_ids=unique_ids, unit_id=actor.unit_id
             )
 
-        storage_paths = [r.storage_path for r in targets]
+        storage_paths = [r.storage_path for r in targets if r.storage_path]
         deleted_count = len(targets)
 
         if deleted_count > 0:

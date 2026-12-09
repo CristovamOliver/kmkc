@@ -205,13 +205,13 @@ export function InvoicesTable({
                       <button
                         type="button"
                         onClick={() => onEdit?.(inv.id)}
+                        title={`Editar ${modelLabel} ${inv.invoice_number}`}
                         aria-label={`Editar ${modelLabel} ${inv.invoice_number}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant/60 text-light-on-surface hover:bg-light-surface-container-low hover:border-light-primary/40 hover:text-light-primary transition-colors font-label text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant/60 text-light-on-surface hover:bg-light-surface-container-low hover:border-light-primary/40 hover:text-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
                       >
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                           edit
                         </span>
-                        Editar
                       </button>
                     </div>
                   </td>

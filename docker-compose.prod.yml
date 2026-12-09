@@ -50,6 +50,37 @@ services:
       - kmkc_backend_net
       - kmkc_frontend_net
 
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: kmkc-worker-prod
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "false"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      RUN_MIGRATIONS: "false"
+      RUN_SEED: "false"
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+    command: ["python", "-m", "app.worker.main"]
+    volumes:
+      - kmkc_storage_prod:/app/storage
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; assert 'app.worker.main' in open('/proc/1/cmdline').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - kmkc_backend_net
+
   frontend:
     build:
       context: ./frontend

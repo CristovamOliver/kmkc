@@ -46,18 +46,25 @@ class ReportGenerateIn(BaseModel):
     include_summary_pdf: bool = False
 
 
+ReportStatus = Literal["PENDING", "PROCESSING", "COMPLETED", "FAILED"]
+
+
 class FiscalReportOut(BaseModel):
-    """Persisted report history entry."""
+    """Persisted report job status and history entry."""
 
     id: UUID
     title: str
     template_type: str
     export_format: Literal["CSV", "XLSX", "ZIP", "PDF"]
+    status: ReportStatus
     competence_month: date
     total_invoices: int
     total_amount: Decimal
     file_size_bytes: int
+    error_message: str | None = None
     generated_by_name: str
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
     created_at: datetime
 
 

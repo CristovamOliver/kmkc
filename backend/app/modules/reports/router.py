@@ -54,14 +54,27 @@ async def list_report_history(
     )
 
 
-@router.post("/export", response_model=FiscalReportOut, status_code=status.HTTP_201_CREATED)
-async def generate_report(
+@router.post("/export", response_model=FiscalReportOut, status_code=status.HTTP_202_ACCEPTED)
+async def enqueue_report(
     payload: ReportGenerateIn,
     current_user: User = Depends(require_permission("invoices:export")),
     session: AsyncSession = Depends(get_db_session),
 ) -> FiscalReportOut:
-    """Generate and persist a CSV, ZIP (XML+PDF), or PDF fiscal report."""
-    return await ReportService(session).generate_report(actor=current_user, payload=payload)
+    """Enqueue an Excel, PDF, CSV, or ZIP fiscal report for background worker processing."""
+    return await ReportService(session).enqueue_report(actor=current_user, payload=payload)
+
+
+@router.get("/{report_id}", response_model=FiscalReportOut)
+async def get_report_status(
+    report_id: UUID,
+    current_user: User = Depends(require_permission("invoices:export")),
+    session: AsyncSession = Depends(get_db_session),
+) -> FiscalReportOut:
+    """Poll the background processing status of a requested fiscal report."""
+    return await ReportService(session).get_report_status(
+        report_id=report_id,
+        unit_id=current_user.unit_id,
+    )
 
 
 @router.get("/{report_id}/download")

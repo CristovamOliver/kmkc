@@ -299,9 +299,9 @@ class InvoiceService:
         final_issue_date = issue_date or parsed.issue_date or datetime.now(UTC)
         if final_issue_date.tzinfo is None:
             final_issue_date = final_issue_date.replace(tzinfo=UTC)
-        competence = final_issue_date.date().replace(day=1)
 
         now = datetime.now(UTC)
+        competence = now.astimezone(BRT).date().replace(day=1)
         subfolder = f"invoices/{competence.strftime('%Y-%m')}"
         storage_path, sha256_hex, size_bytes = self.storage.save_bytes(
             subfolder=subfolder,
@@ -522,7 +522,7 @@ class InvoiceService:
         competence_month: date | None = None,
         invoice_number: str | None = None,
         search: str | None = None,
-        sort_by: str = "issue_date",
+        sort_by: str = "created_at",
         sort_dir: str = "desc",
     ) -> PaginatedResponse[InvoiceOut]:
         items, total = await self.repo.list_paginated(
@@ -657,13 +657,13 @@ class InvoiceService:
             if issue_dt.tzinfo is None:
                 issue_dt = issue_dt.replace(tzinfo=UTC)
             inv.issue_date = issue_dt
-            inv.competence_month = issue_dt.astimezone(BRT).date().replace(day=1)
 
         if "created_at" in fields_set and payload.created_at is not None:
             created_dt = payload.created_at
             if created_dt.tzinfo is None:
                 created_dt = created_dt.replace(tzinfo=UTC)
             inv.created_at = created_dt
+            inv.competence_month = created_dt.astimezone(BRT).date().replace(day=1)
 
         if "total_amount" in fields_set and payload.total_amount is not None:
             inv.total_amount = payload.total_amount

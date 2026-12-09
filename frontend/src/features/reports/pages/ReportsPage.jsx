@@ -263,7 +263,7 @@ export function ReportsPage() {
         onClose={() => setExportOpen(false)}
         onGenerated={(report) => {
           setFeedbackMessage(
-            `Pacote "${report?.title || "Pacote contábil"}" gerado e baixado com sucesso.`
+            `Relatório "${report?.title || "Pacote contábil"}" enviado para processamento em segundo plano. Você pode continuar navegando normalmente.`
           );
         }}
       />

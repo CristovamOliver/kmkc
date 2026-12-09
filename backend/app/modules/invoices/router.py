@@ -84,7 +84,7 @@ async def list_invoices(
     competence_month: date | None = Query(default=None),
     invoice_number: str | None = Query(default=None),
     search: str | None = Query(default=None),
-    sort_by: str = Query(default="issue_date", pattern="^(issue_date|total_amount|created_at|invoice_number)$"),
+    sort_by: str = Query(default="created_at", pattern="^(issue_date|total_amount|created_at|invoice_number)$"),
     sort_dir: str = Query(default="desc", pattern="^(asc|desc)$"),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),

@@ -9,13 +9,22 @@ export const reportsService = {
     const { data } = await apiClient.get("/reports", { params });
     return data;
   },
-  async generateExport(payload) {
-    const { data } = await apiClient.post("/reports/export", payload);
+  async generateExport(payload, { skipOverlay = false } = {}) {
+    const { data } = await apiClient.post("/reports/export", payload, {
+      _skipLoadingOverlay: skipOverlay,
+    });
     return data;
   },
-  async downloadReport(reportId) {
+  async getReportStatus(reportId, { skipOverlay = true } = {}) {
+    const { data } = await apiClient.get(`/reports/${reportId}`, {
+      _skipLoadingOverlay: skipOverlay,
+    });
+    return data;
+  },
+  async downloadReport(reportId, { skipOverlay = false } = {}) {
     const response = await apiClient.get(`/reports/${reportId}/download`, {
       responseType: "blob",
+      _skipLoadingOverlay: skipOverlay,
     });
     return response;
   },
