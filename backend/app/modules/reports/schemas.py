@@ -19,6 +19,7 @@ class ReportsSummaryOut(BaseModel):
     """Summary KPIs and composition breakdown for the Reports screen."""
 
     competence_month: date
+    period_label: str | None = None
     unit_name: str
     total_amount: Decimal
     total_count: int
@@ -36,9 +37,12 @@ class ReportGenerateIn(BaseModel):
     template_type: Literal[
         "GENERAL_CSV", "ACCOUNTING_ZIP", "PENDING_AUDIT_PDF", "CUSTOM_EXPORT"
     ] = "ACCOUNTING_ZIP"
-    competence_month: date
+    competence_month: date | None = None
+    period_preset: Literal["LAST_7_DAYS", "LAST_14_DAYS"] | None = None
     status_filter: Literal["PAID", "PENDING", "CANCELLED", "ALL"] = "ALL"
     document_filter: Literal["ALL", "NFE_INBOUND", "NFE_OUTBOUND", "NFSE"] = "ALL"
+    operation_type: Literal["INBOUND", "OUTBOUND"] | None = None
+    party_id: UUID | None = None
     include_xml: bool = True
     include_pdf: bool = True
     include_csv: bool = False

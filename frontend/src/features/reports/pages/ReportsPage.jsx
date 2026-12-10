@@ -6,9 +6,11 @@ import { extractErrorMessage } from "../../../services/apiClient";
 import { reportsService } from "../../../services/reportsService";
 import { useAuth } from "../../../store/AuthContext";
 import {
+  PERIOD_PRESET_OPTIONS,
   buildCompetenceOptions,
-  formatCompetenceLabel,
+  buildPeriodQueryParams,
   formatCurrencyBRL,
+  formatPeriodLabel,
 } from "../../../utils/formatters";
 import { ExportReportModal } from "../components/ExportReportModal";
 
@@ -16,7 +18,7 @@ export function ReportsPage() {
   const { hasPermission } = useAuth();
   const competenceOptions = useMemo(() => buildCompetenceOptions(12), []);
 
-  const [competence, setCompetence] = useState(competenceOptions[0]?.value || "2026-12-01");
+  const [period, setPeriod] = useState(competenceOptions[0]?.value || "2026-12-01");
   const [docFilter, setDocFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [summary, setSummary] = useState(null);
@@ -28,7 +30,7 @@ export function ReportsPage() {
     setLoadError("");
     try {
       const sumRes = await reportsService.getSummary({
-        competence_month: competence,
+        ...buildPeriodQueryParams(period, { includeAllPeriodsFlag: true }),
         document_filter: docFilter,
         status: statusFilter,
       });
@@ -36,7 +38,7 @@ export function ReportsPage() {
     } catch (err) {
       setLoadError(extractErrorMessage(err));
     }
-  }, [competence, docFilter, statusFilter]);
+  }, [period, docFilter, statusFilter]);
 
   useEffect(() => {
     loadData();
@@ -99,18 +101,28 @@ export function ReportsPage() {
         <div className="mx-auto max-w-4xl grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
           <label className="flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-primary">
-              Competência
+              Período
             </span>
             <select
-              value={competence}
-              onChange={(e) => setCompetence(e.target.value)}
-              className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+              className="w-full h-[42px] rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
             >
-              {competenceOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
+              <optgroup label="Período rápido">
+                {PERIOD_PRESET_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Por mês">
+                {competenceOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+              <option value="">Todo o período</option>
             </select>
           </label>
 
@@ -121,7 +133,7 @@ export function ReportsPage() {
             <select
               value={docFilter}
               onChange={(e) => setDocFilter(e.target.value)}
-              className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
+              className="w-full h-[42px] rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
             >
               <option value="ALL">Todos</option>
               <option value="NFE_INBOUND">NF-e Entrada</option>
@@ -134,7 +146,7 @@ export function ReportsPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
+              className="w-full h-[42px] rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
             >
               <option value="ALL">Todos os status</option>
               <option value="PAID">Somente pagas</option>
@@ -146,19 +158,19 @@ export function ReportsPage() {
       </GlassCard>
 
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
-        <GlassCard className="h-full p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+        <GlassCard className="h-full min-w-0 p-gutter-lg flex flex-col justify-between gap-gutter-sm">
           <header className="flex items-center justify-between gap-gutter-sm">
             <span className="font-title text-title-md text-light-on-surface-variant">
               Total em Notas
             </span>
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-light-primary-container/10 text-light-primary">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-light-primary-container/10 text-light-primary shrink-0">
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                 summarize
               </span>
             </span>
           </header>
-          <div className="flex flex-col gap-gutter-xs">
-            <p className="font-mono text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-gutter-xs min-w-0 py-1">
+            <p className="w-full font-mono text-[clamp(1.125rem,2vw,2.125rem)] leading-tight font-bold tracking-tight text-light-on-surface tabular-nums break-words">
               {formatCurrencyBRL(summary?.total_amount)}
             </p>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
@@ -167,19 +179,19 @@ export function ReportsPage() {
           </div>
         </GlassCard>
 
-        <GlassCard className="h-full p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+        <GlassCard className="h-full min-w-0 p-gutter-lg flex flex-col justify-between gap-gutter-sm">
           <header className="flex items-center justify-between gap-gutter-sm">
             <span className="font-title text-title-md text-light-on-surface-variant">
               Notas de Entrada
             </span>
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-success-container text-on-success-container">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-success-container text-on-success-container shrink-0">
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                 arrow_downward
               </span>
             </span>
           </header>
-          <div className="flex flex-col gap-gutter-xs">
-            <p className="font-mono text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-gutter-xs min-w-0 py-1">
+            <p className="w-full font-mono text-[clamp(1.125rem,2vw,2.125rem)] leading-tight font-bold tracking-tight text-light-on-surface tabular-nums break-words">
               {formatCurrencyBRL(summary?.inbound_amount)}
             </p>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
@@ -188,19 +200,19 @@ export function ReportsPage() {
           </div>
         </GlassCard>
 
-        <GlassCard className="h-full p-gutter-lg flex flex-col justify-between gap-gutter-sm">
+        <GlassCard className="h-full min-w-0 p-gutter-lg flex flex-col justify-between gap-gutter-sm">
           <header className="flex items-center justify-between gap-gutter-sm">
             <span className="font-title text-title-md text-light-on-surface-variant">
               Notas de Saída
             </span>
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-light-secondary-container text-light-on-secondary-container">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-light-secondary-container text-light-on-secondary-container shrink-0">
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                 arrow_upward
               </span>
             </span>
           </header>
-          <div className="flex flex-col gap-gutter-xs">
-            <p className="font-mono text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
+          <div className="flex-1 flex flex-col items-center justify-center text-center gap-gutter-xs min-w-0 py-1">
+            <p className="w-full font-mono text-[clamp(1.125rem,2vw,2.125rem)] leading-tight font-bold tracking-tight text-light-on-surface tabular-nums break-words">
               {formatCurrencyBRL(summary?.outbound_amount)}
             </p>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
@@ -222,7 +234,7 @@ export function ReportsPage() {
               </h2>
             </div>
             <span className="font-label text-label-md text-light-on-surface-variant">
-              {formatCompetenceLabel(competence)}
+              {summary?.period_label || formatPeriodLabel(period)}
             </span>
           </header>
 
@@ -259,7 +271,7 @@ export function ReportsPage() {
 
       <ExportReportModal
         open={exportOpen}
-        defaultCompetence={competence}
+        defaultPeriod={period}
         onClose={() => setExportOpen(false)}
         onGenerated={(report) => {
           setFeedbackMessage(

@@ -183,12 +183,19 @@ async def test_reports_summary_and_async_worker_exports(
     assert ws.views.sheetView[0].showGridLines is False
     assert len(ws._images) == 1
     assert ws["A8"].value == "Nome / Razão social"
+    assert ws["D8"].value == "Data de inclusão"
     assert ws["A9"].value == "Auto Pecas Meridional Ltda"
-    assert ws["D9"].value == 3480.0
-    assert ws["E9"].value == 174.0
-    assert ws["D10"].value == 3480.0
-    assert ws["E10"].value == 174.0
-    assert ws["C11"].value == "TOTAL"
+    assert ws["D9"].value is not None
+    assert ws["E9"].value == 3480.0
+    assert ws["E9"].number_format == '"R$" #,##0.00;-"R$" #,##0.00'
+    assert ws["F9"].value == 174.0
+    assert ws["E10"].value == 3480.0
+    assert ws["F10"].value == 174.0
+    assert ws["D11"].value in (None, "")
+    assert ws["E11"].value == "=SUM(E9:E10)"
+    assert ws["E11"].number_format == '"Total: R$" #,##0.00;-"Total: R$" #,##0.00'
+    assert ws["F11"].value == "=SUM(F9:F10)"
+    assert ws["F11"].number_format == '"Total: R$" #,##0.00;-"Total: R$" #,##0.00'
 
     # Verify direct Summary PDF
     summary_pdf_dl = await client.get(
@@ -201,10 +208,11 @@ async def test_reports_summary_and_async_worker_exports(
     dl_resp = await client.get(f"/api/v1/reports/{report_id}/download", headers=headers)
     assert dl_resp.status_code == 200
     csv_text = dl_resp.content.decode("utf-8-sig")
-    assert "Nome / Razão social;CNPJ / CPF;Data de emissão;Valor total (R$);Valor a receber (R$);Tipo de operação;Status" in csv_text
-    assert "Auto Pecas Meridional Ltda;12.345.678/0001-90;04/12/2026;3480,00;174,00;Entrada;Pago" in csv_text
-    assert "Auto Pecas Meridional Ltda;12.345.678/0001-90;26/11/2026;3480,00;174,00;Entrada;Pago" in csv_text
-    assert ";;TOTAL;6960,00;348,00;;" in csv_text
+    assert "Nome / Razão social;CNPJ / CPF;Data de emissão;Data de inclusão;Valor total (R$);Valor a receber (R$);Tipo de operação;Status" in csv_text
+    assert ";04/12/2026;" in csv_text
+    assert ";26/11/2026;" in csv_text
+    assert ";3480,00;174,00;Entrada;Pago" in csv_text
+    assert ";;;;Total: 6960,00;Total: 348,00;;" in csv_text
 
     # Verify Pending Audit PDF
     pdf_dl = await client.get(f"/api/v1/reports/{pdf_resp.json()['id']}/download", headers=headers)
@@ -382,3 +390,68 @@ async def test_stale_processing_report_job_is_requeued_and_completed(
     status_resp = await client.get(f"/api/v1/reports/{report_id}", headers=headers)
     assert status_resp.status_code == 200
     assert status_resp.json()["status"] == "COMPLETED"
+
+
+async def test_period_presets_last_7_days_and_last_14_days_across_clients_and_reports(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    settings = get_settings()
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    upload_resp = await client.post(
+        "/api/v1/invoices",
+        headers=headers,
+        files={"file": ("nfe_preset.xml", SAMPLE_NFE_XML, "application/xml")},
+        data={"initial_status": "PAID"},
+    )
+    assert upload_resp.status_code == 201
+
+    # Clients endpoint with LAST_7_DAYS and LAST_14_DAYS both include today's uploaded invoice
+    clients_7d = await client.get(
+        "/api/v1/clients", headers=headers, params={"period_preset": "LAST_7_DAYS"}
+    )
+    assert clients_7d.status_code == 200
+    assert clients_7d.json()["total"] == 1
+
+    clients_14d = await client.get(
+        "/api/v1/clients", headers=headers, params={"period_preset": "LAST_14_DAYS"}
+    )
+    assert clients_14d.status_code == 200
+    assert clients_14d.json()["total"] == 1
+
+    # Reports summary endpoint with LAST_14_DAYS returns period_label and counts
+    sum_14d = await client.get(
+        "/api/v1/reports/summary", headers=headers, params={"period_preset": "LAST_14_DAYS"}
+    )
+    assert sum_14d.status_code == 200
+    assert sum_14d.json()["total_count"] == 1
+    assert "Últimos 14 dias" in (sum_14d.json()["period_label"] or "")
+
+    # Export Excel report using LAST_7_DAYS preset without competence_month
+    export_7d = await client.post(
+        "/api/v1/reports/export",
+        headers=headers,
+        json={
+            "title": "Fechamento Semanal",
+            "template_type": "CUSTOM_EXPORT",
+            "competence_month": None,
+            "period_preset": "LAST_7_DAYS",
+            "include_xml": False,
+            "include_pdf": False,
+            "include_csv": False,
+            "include_xlsx": True,
+            "include_summary_pdf": False,
+        },
+    )
+    assert export_7d.status_code == 202
+    job_id = export_7d.json()["id"]
+
+    assert await _drain_report_queue(db_session) == 1
+    dl = await client.get(f"/api/v1/reports/{job_id}/download", headers=headers)
+    assert dl.status_code == 200
+    wb = load_workbook(io.BytesIO(dl.content))
+    ws = wb.active
+    assert ws is not None
+    assert "Últimos 7 dias" in str(ws["A6"].value)
+    assert ws["A9"].value == "Auto Pecas Meridional Ltda"

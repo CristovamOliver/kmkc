@@ -23,17 +23,21 @@ router = APIRouter(prefix="/reports", tags=["Relatórios Fiscais"])
 
 @router.get("/summary", response_model=ReportsSummaryOut)
 async def get_reports_summary(
-    competence_month: date = Query(...),
+    competence_month: date | None = Query(default=None),
+    period_preset: str | None = Query(default=None, pattern="^(LAST_7_DAYS|LAST_14_DAYS)$"),
+    all_periods: bool = Query(default=False),
     document_filter: str = Query(default="ALL", pattern="^(ALL|NFE_INBOUND|NFE_OUTBOUND|NFSE)$"),
     status_filter: str = Query(default="ALL", alias="status", pattern="^(ALL|PAID|PENDING|CANCELLED)$"),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> ReportsSummaryOut:
-    """Return consolidated monetary KPIs and fiscal model breakdown for a competence month."""
+    """Return consolidated monetary KPIs and fiscal model breakdown for a month, preset, or all periods."""
     return await ReportService(session).get_summary(
         unit_id=current_user.unit_id,
         unit_name=current_user.unit.trade_name,
         competence_month=competence_month,
+        period_preset=period_preset,
+        all_periods=all_periods,
         document_filter=document_filter,
         status_filter=status_filter,
     )

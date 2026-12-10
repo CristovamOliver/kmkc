@@ -12,6 +12,9 @@ export function ForceChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [localError, setLocalError] = useState("");
 
   const handleSubmit = async (e) => {
@@ -20,6 +23,10 @@ export function ForceChangePasswordPage() {
 
     if (newPassword.length < 8) {
       setLocalError("A nova senha deve ter pelo menos 8 caracteres.");
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setLocalError("A nova senha deve ser diferente da senha temporária.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -61,8 +68,8 @@ export function ForceChangePasswordPage() {
                 Alteração obrigatória de senha
               </h1>
               <p className="font-body text-body-md text-light-on-surface-variant">
-                Olá, <strong>{user?.full_name || user?.username}</strong>. Por segurança, defina
-                uma nova senha antes de acessar o sistema.
+                Olá, <strong>{user?.full_name || user?.username}</strong>. Sua senha atual é
+                temporária — defina uma nova senha pessoal para acessar o portal.
               </p>
             </div>
           </header>
@@ -79,51 +86,87 @@ export function ForceChangePasswordPage() {
           <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-md text-light-on-surface">
-                Senha atual
+                Senha temporária (atual)
               </span>
-              <input
-                type="password"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Digite a senha atual"
-                autoComplete="current-password"
-                className="w-full rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/70 px-3.5 py-2.5 text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
-              />
+              <div className="relative flex items-center">
+                <input
+                  type={showCurrent ? "text" : "password"}
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Digite a senha temporária"
+                  autoComplete="current-password"
+                  className="w-full h-[42px] rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/70 pl-3.5 pr-10 py-2 text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrent((prev) => !prev)}
+                  aria-label="Mostrar ou ocultar senha temporária"
+                  className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant hover:bg-light-surface-container-low"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {showCurrent ? "visibility_off" : "visibility"}
+                  </span>
+                </button>
+              </div>
             </label>
 
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-md text-light-on-surface">
                 Nova senha (mínimo 8 caracteres)
               </span>
-              <input
-                type="password"
-                required
-                minLength={8}
-                maxLength={128}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Digite a nova senha"
-                autoComplete="new-password"
-                className="w-full rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/70 px-3.5 py-2.5 text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
-              />
+              <div className="relative flex items-center">
+                <input
+                  type={showNew ? "text" : "password"}
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Digite sua nova senha"
+                  autoComplete="new-password"
+                  className="w-full h-[42px] rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/70 pl-3.5 pr-10 py-2 text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNew((prev) => !prev)}
+                  aria-label="Mostrar ou ocultar nova senha"
+                  className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant hover:bg-light-surface-container-low"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {showNew ? "visibility_off" : "visibility"}
+                  </span>
+                </button>
+              </div>
             </label>
 
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-md text-light-on-surface">
                 Confirmar nova senha
               </span>
-              <input
-                type="password"
-                required
-                minLength={8}
-                maxLength={128}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Repita a nova senha"
-                autoComplete="new-password"
-                className="w-full rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/70 px-3.5 py-2.5 text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
-              />
+              <div className="relative flex items-center">
+                <input
+                  type={showConfirm ? "text" : "password"}
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Repita sua nova senha"
+                  autoComplete="new-password"
+                  className="w-full h-[42px] rounded bg-light-surface-container-lowest/90 border border-light-outline-variant/70 pl-3.5 pr-10 py-2 text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirm((prev) => !prev)}
+                  aria-label="Mostrar ou ocultar confirmação da nova senha"
+                  className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant hover:bg-light-surface-container-low"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {showConfirm ? "visibility_off" : "visibility"}
+                  </span>
+                </button>
+              </div>
             </label>
 
             <div className="flex items-center justify-between gap-3 pt-2">

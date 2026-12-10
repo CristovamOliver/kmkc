@@ -3,7 +3,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_session
-from app.core.dependencies import get_current_user, oauth2_scheme
+from app.core.dependencies import get_authenticated_user, oauth2_scheme
 from app.core.rate_limit import extract_client_ip, rate_limit
 from app.modules.auth.schemas import (
     ChangePasswordRequest,
@@ -74,7 +74,7 @@ async def refresh_token(
 async def logout(
     payload: LogoutRequest,
     token: str = Depends(oauth2_scheme),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> MessageResponse:
     """Revoke active refresh token and immediately invalidate the current access JWT."""
@@ -87,7 +87,7 @@ async def logout(
 
 
 @router.get("/me", response_model=UserOut)
-async def get_me(current_user: User = Depends(get_current_user)) -> UserOut:
+async def get_me(current_user: User = Depends(get_authenticated_user)) -> UserOut:
     """Return the authenticated user's profile and effective permissions."""
     return to_user_out(current_user)
 
@@ -95,7 +95,8 @@ async def get_me(current_user: User = Depends(get_current_user)) -> UserOut:
 @router.post("/change-password", response_model=UserOut)
 async def change_password(
     payload: ChangePasswordRequest,
-    current_user: User = Depends(get_current_user),
+    _: None = Depends(rate_limit("auth_change_password", max_requests=10, window_seconds=60)),
+    current_user: User = Depends(get_authenticated_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> UserOut:
     """Change the authenticated user's password and clear must_change_password flag."""

@@ -198,7 +198,7 @@ export function DashboardPage() {
         </div>
       ) : null}
 
-      <section aria-label="Indicadores de notas fiscais" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md items-stretch">
+      <section aria-label="Indicadores de notas fiscais" className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
         <GlassCard className="h-full p-gutter-lg flex flex-col justify-between gap-gutter-sm">
           <header className="flex items-center justify-between gap-gutter-sm">
             <span className="font-title text-title-md text-light-on-surface-variant">
@@ -262,30 +262,6 @@ export function DashboardPage() {
                 pending_actions
               </span>
               <span>Aguardando pagamento / baixa</span>
-            </p>
-          </div>
-        </GlassCard>
-
-        <GlassCard className="h-full p-gutter-lg flex flex-col justify-between gap-gutter-sm">
-          <header className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-title text-title-md text-light-on-surface-variant">
-              Canceladas
-            </span>
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-light-secondary-container text-light-on-secondary-container">
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                cancel
-              </span>
-            </span>
-          </header>
-          <div className="flex flex-col gap-gutter-xs">
-            <p className="font-headline text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
-              {loading ? "—" : kpis.cancelled_count}
-            </p>
-            <p className="font-body text-body-sm text-light-secondary flex items-center gap-gutter-xs">
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                info
-              </span>
-              <span>Documentos cancelados</span>
             </p>
           </div>
         </GlassCard>

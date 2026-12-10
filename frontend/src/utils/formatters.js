@@ -103,6 +103,34 @@ export function formatCompetenceLabel(monthDateStr) {
   return `${months[idx] || month} ${year}`;
 }
 
+export const PERIOD_PRESET_OPTIONS = [
+  { value: "LAST_7_DAYS", label: "Últimos 7 dias" },
+  { value: "LAST_14_DAYS", label: "Últimos 14 dias" },
+];
+
+export function isPeriodPreset(value) {
+  return value === "LAST_7_DAYS" || value === "LAST_14_DAYS";
+}
+
+export function formatPeriodLabel(value) {
+  if (!value) return "Todo o período";
+  const preset = PERIOD_PRESET_OPTIONS.find((opt) => opt.value === value);
+  if (preset) return preset.label;
+  return formatCompetenceLabel(value);
+}
+
+export function buildPeriodQueryParams(value, { includeAllPeriodsFlag = false } = {}) {
+  if (!value) {
+    return includeAllPeriodsFlag
+      ? { competence_month: undefined, period_preset: undefined, all_periods: true }
+      : { competence_month: undefined, period_preset: undefined };
+  }
+  if (isPeriodPreset(value)) {
+    return { competence_month: undefined, period_preset: value };
+  }
+  return { competence_month: value, period_preset: undefined };
+}
+
 export function buildCompetenceOptions(count = 12) {
   const options = [];
   const now = new Date();

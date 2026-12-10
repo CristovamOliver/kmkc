@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictException, NotFoundException, ValidationAppException
-from app.modules.invoices.repository import InvoiceRepository
+from app.modules.invoices.repository import InvoiceRepository, resolve_period_preset_bounds
 from app.modules.reports.models import FiscalReport
 from app.modules.reports.repository import ReportRepository
 from app.modules.reports.schemas import (
@@ -65,19 +65,49 @@ class ReportService:
         self,
         unit_id: UUID,
         unit_name: str,
-        competence_month: date,
+        competence_month: date | None = None,
+        period_preset: str | None = None,
+        all_periods: bool = False,
         document_filter: str = "ALL",
         status_filter: str = "ALL",
     ) -> ReportsSummaryOut:
         fiscal_model, op_type = map_document_filter(document_filter)
         status_val = None if status_filter == "ALL" else status_filter
-        metrics = await self.invoice_repo.get_summary_metrics(
-            unit_id=unit_id,
-            competence_month=competence_month.replace(day=1),
-            fiscal_model=fiscal_model,
-            operation_type=op_type,
-            status=status_val,
-        )
+        created_from = None
+        created_to_excl = None
+        period_label: str | None = None
+        effective_comp = (competence_month or date.today()).replace(day=1)
+
+        if period_preset:
+            created_from, created_to_excl, period_label = resolve_period_preset_bounds(
+                period_preset
+            )
+            metrics = await self.invoice_repo.get_summary_metrics(
+                unit_id=unit_id,
+                competence_month=None,
+                fiscal_model=fiscal_model,
+                operation_type=op_type,
+                status=status_val,
+                created_from=created_from,
+                created_to_excl=created_to_excl,
+            )
+        elif all_periods:
+            period_label = "Todo o período"
+            metrics = await self.invoice_repo.get_summary_metrics(
+                unit_id=unit_id,
+                competence_month=None,
+                fiscal_model=fiscal_model,
+                operation_type=op_type,
+                status=status_val,
+            )
+        else:
+            metrics = await self.invoice_repo.get_summary_metrics(
+                unit_id=unit_id,
+                competence_month=effective_comp,
+                fiscal_model=fiscal_model,
+                operation_type=op_type,
+                status=status_val,
+            )
 
         total_count = int(metrics["total_count"])
         nfe_in_count = int(metrics["nfe_in_count"])
@@ -103,7 +133,8 @@ class ReportService:
         ]
 
         return ReportsSummaryOut(
-            competence_month=competence_month.replace(day=1),
+            competence_month=effective_comp,
+            period_label=period_label,
             unit_name=unit_name,
             total_amount=Decimal(metrics["total_amount"]),
             total_count=total_count,
@@ -116,7 +147,27 @@ class ReportService:
 
     async def enqueue_report(self, actor: User, payload: ReportGenerateIn) -> FiscalReportOut:
         """Validate and atomically enqueue a report job for background worker processing."""
-        competence = payload.competence_month.replace(day=1)
+        has_period_preset = payload.period_preset is not None
+        all_periods = payload.competence_month is None and not has_period_preset
+
+        competence = (
+            payload.competence_month.replace(day=1)
+            if payload.competence_month is not None and not has_period_preset
+            else date.today().replace(day=1)
+        )
+
+        party_name: str | None = None
+        party_document: str | None = None
+        if payload.party_id is not None:
+            party = await self.invoice_repo.get_client_party_for_unit(
+                unit_id=actor.unit_id,
+                party_id=payload.party_id,
+            )
+            if not party:
+                raise NotFoundException("Cliente não encontrado ou sem notas fiscais ativas.")
+            party_name = party.legal_name
+            party_document = party.document_number
+
         status_val = None if payload.status_filter == "ALL" else payload.status_filter
         if payload.template_type == "PENDING_AUDIT_PDF":
             status_val = "PENDING"
@@ -178,6 +229,23 @@ class ReportService:
             include_xlsx = payload.include_xlsx
             include_summary_pdf = payload.include_summary_pdf
 
+        filters_applied: dict[str, object] = {
+            "status_filter": status_val or "ALL",
+            "document_filter": payload.document_filter,
+        }
+        if payload.operation_type is not None:
+            filters_applied["operation_type"] = payload.operation_type
+        if payload.period_preset is not None:
+            filters_applied["period_preset"] = payload.period_preset
+        if all_periods:
+            filters_applied["all_periods"] = True
+        if payload.party_id is not None:
+            filters_applied["party_id"] = str(payload.party_id)
+            if party_name:
+                filters_applied["party_name"] = party_name
+            if party_document:
+                filters_applied["party_document"] = party_document
+
         entity = FiscalReport(
             unit_id=actor.unit_id,
             generated_by=actor.id,
@@ -186,10 +254,7 @@ class ReportService:
             export_format=export_format,
             status="PENDING",
             competence_month=competence,
-            filters_applied={
-                "status_filter": status_val or "ALL",
-                "document_filter": payload.document_filter,
-            },
+            filters_applied=filters_applied,
             include_xml=include_xml,
             include_pdf=include_pdf,
             include_csv=include_csv,
@@ -252,6 +317,14 @@ class ReportService:
             "pdf": "application/pdf",
         }
         safe_title = re.sub(r"[^a-zA-Z0-9_-]+", "_", report.title.lower()).strip("_")[:80] or "relatorio"
+        applied = report.filters_applied or {}
+        preset = applied.get("period_preset")
+        if preset == "LAST_7_DAYS":
+            return path, f"{safe_title}_ultimos_7_dias.{ext}", mime_map[ext]
+        if preset == "LAST_14_DAYS":
+            return path, f"{safe_title}_ultimos_14_dias.{ext}", mime_map[ext]
+        if applied.get("all_periods"):
+            return path, f"{safe_title}.{ext}", mime_map[ext]
         return path, f"{safe_title}_{report.competence_month.strftime('%Y_%m')}.{ext}", mime_map[ext]
 
     async def delete_report(self, report_id: UUID, actor: User) -> None:

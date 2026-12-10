@@ -21,6 +21,11 @@ const InvoicesPage = lazy(() =>
     default: m.InvoicesPage,
   }))
 );
+const ClientsPage = lazy(() =>
+  import("../features/clients/pages/ClientsPage").then((m) => ({
+    default: m.ClientsPage,
+  }))
+);
 const ReportsPage = lazy(() =>
   import("../features/reports/pages/ReportsPage").then((m) => ({
     default: m.ReportsPage,
@@ -40,6 +45,7 @@ const ROUTE_LABELS = {
   "/alterar-senha": "Carregando alteração de senha...",
   "/dashboard": "Carregando Dashboard...",
   "/notas-fiscais": "Carregando Notas Fiscais...",
+  "/clientes": "Carregando Clientes...",
   "/relatorios": "Carregando Relatórios Fiscais...",
   "/usuarios": "Carregando Usuários...",
   "/monitoramento": "Carregando Monitoramento...",
@@ -108,6 +114,14 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="/clientes"
+          element={
+            <ProtectedRoute>
+              <ClientsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/relatorios"
           element={
             <ProtectedRoute>
@@ -118,7 +132,7 @@ export function AppRoutes() {
         <Route
           path="/usuarios"
           element={
-            <ProtectedRoute permission="users:manage">
+            <ProtectedRoute>
               <UsersPage />
             </ProtectedRoute>
           }

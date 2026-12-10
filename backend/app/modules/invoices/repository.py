@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -133,25 +133,72 @@ class InvoiceRepository:
         items = list((await self.session.execute(stmt)).scalars().all())
         return items, total
 
+    async def get_client_party_for_unit(
+        self, unit_id: UUID, party_id: UUID
+    ) -> FiscalParty | None:
+        """Verify that a client FiscalParty has at least one active invoice in the unit."""
+        stmt = (
+            select(FiscalParty)
+            .join(
+                Invoice,
+                or_(
+                    (Invoice.operation_type == "INBOUND") & (Invoice.issuer_id == FiscalParty.id),
+                    (Invoice.operation_type == "OUTBOUND") & (Invoice.recipient_id == FiscalParty.id),
+                    (Invoice.operation_type == "OUTBOUND")
+                    & (Invoice.recipient_id.is_(None))
+                    & (Invoice.issuer_id == FiscalParty.id),
+                ),
+            )
+            .where(
+                FiscalParty.id == party_id,
+                Invoice.deleted_at.is_(None),
+                Invoice.unit_id == unit_id,
+                Invoice.status != "CANCELLED",
+            )
+            .limit(1)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
     async def list_for_export(
         self,
         unit_id: UUID,
-        competence_month: date,
+        competence_month: date | None = None,
         fiscal_model: str | None = None,
         operation_type: str | None = None,
         status: str | None = None,
+        party_id: UUID | None = None,
+        exclude_cancelled: bool = False,
+        created_from: datetime | None = None,
+        created_to_excl: datetime | None = None,
     ) -> list[Invoice]:
         filters = [
             Invoice.deleted_at.is_(None),
             Invoice.unit_id == unit_id,
-            Invoice.competence_month == competence_month.replace(day=1),
         ]
+        if created_from is not None:
+            filters.append(Invoice.created_at >= created_from)
+        if created_to_excl is not None:
+            filters.append(Invoice.created_at < created_to_excl)
+        if competence_month is not None and created_from is None and created_to_excl is None:
+            filters.append(Invoice.competence_month == competence_month.replace(day=1))
         if fiscal_model:
             filters.append(Invoice.fiscal_model == fiscal_model)
         if operation_type:
             filters.append(Invoice.operation_type == operation_type)
         if status:
             filters.append(Invoice.status == status)
+        if exclude_cancelled:
+            filters.append(Invoice.status != "CANCELLED")
+        if party_id is not None:
+            filters.append(
+                or_(
+                    (Invoice.operation_type == "INBOUND") & (Invoice.issuer_id == party_id),
+                    (Invoice.operation_type == "OUTBOUND") & (Invoice.recipient_id == party_id),
+                    (Invoice.operation_type == "OUTBOUND")
+                    & (Invoice.recipient_id.is_(None))
+                    & (Invoice.issuer_id == party_id),
+                )
+            )
 
         stmt = self._base_query().where(*filters).order_by(Invoice.created_at.desc())
         return list((await self.session.execute(stmt)).scalars().all())
@@ -226,16 +273,23 @@ class InvoiceRepository:
     async def get_summary_metrics(
         self,
         unit_id: UUID,
-        competence_month: date,
+        competence_month: date | None = None,
         fiscal_model: str | None = None,
         operation_type: str | None = None,
         status: str | None = None,
+        created_from: datetime | None = None,
+        created_to_excl: datetime | None = None,
     ) -> dict[str, int | Decimal]:
         filters = [
             Invoice.deleted_at.is_(None),
             Invoice.unit_id == unit_id,
-            Invoice.competence_month == competence_month.replace(day=1),
         ]
+        if created_from is not None:
+            filters.append(Invoice.created_at >= created_from)
+        if created_to_excl is not None:
+            filters.append(Invoice.created_at < created_to_excl)
+        if competence_month is not None and created_from is None and created_to_excl is None:
+            filters.append(Invoice.competence_month == competence_month.replace(day=1))
         if fiscal_model:
             filters.append(Invoice.fiscal_model == fiscal_model)
         if operation_type:
@@ -334,3 +388,27 @@ def compute_week_bounds(reference: date | None = None) -> tuple[date, date]:
     start = ref - timedelta(days=ref.weekday())
     end = start + timedelta(days=6)
     return start, end
+
+
+def resolve_period_preset_bounds(
+    preset: str, reference: date | None = None
+) -> tuple[datetime, datetime, str]:
+    """Resolve a quick period preset into UTC [start, end_exclusive) bounds and a pt-BR label."""
+    today = reference or datetime.now(BRT).date()
+    if preset == "LAST_7_DAYS":
+        start_date = today - timedelta(days=6)
+        end_date = today
+        prefix = "Últimos 7 dias"
+    elif preset == "LAST_14_DAYS":
+        start_date = today - timedelta(days=13)
+        end_date = today
+        prefix = "Últimos 14 dias"
+    else:
+        raise ValueError(f"Período inválido: {preset}")
+
+    start_utc = datetime.combine(start_date, time.min, tzinfo=BRT).astimezone(UTC)
+    end_excl_utc = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=BRT).astimezone(
+        UTC
+    )
+    label = f"{prefix} ({start_date.strftime('%d/%m/%Y')} a {end_date.strftime('%d/%m/%Y')})"
+    return start_utc, end_excl_utc, label

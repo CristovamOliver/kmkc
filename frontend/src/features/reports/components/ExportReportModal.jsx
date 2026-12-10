@@ -3,15 +3,19 @@ import { Button } from "../../../components/ui/Button";
 import { Modal } from "../../../components/ui/Modal";
 import { useAsyncAction } from "../../../hooks/useAsyncAction";
 import { useReportJobs } from "../../../store/ReportJobsContext";
-import { buildCompetenceOptions } from "../../../utils/formatters";
+import {
+  PERIOD_PRESET_OPTIONS,
+  buildCompetenceOptions,
+  isPeriodPreset,
+} from "../../../utils/formatters";
 
-export function ExportReportModal({ open, defaultCompetence, onClose, onGenerated }) {
+export function ExportReportModal({ open, defaultPeriod, onClose, onGenerated }) {
   const { loading, error, run } = useAsyncAction();
   const { enqueueReportJob } = useReportJobs();
   const competenceOptions = useMemo(() => buildCompetenceOptions(12), []);
 
-  const [competence, setCompetence] = useState(
-    defaultCompetence || competenceOptions[0]?.value || "2026-12-01"
+  const [period, setPeriod] = useState(
+    defaultPeriod !== undefined ? defaultPeriod : competenceOptions[0]?.value || "2026-12-01"
   );
   const [title, setTitle] = useState("Fechamento Fiscal — Matriz");
   const [includeXml, setIncludeXml] = useState(true);
@@ -21,14 +25,16 @@ export function ExportReportModal({ open, defaultCompetence, onClose, onGenerate
 
   useEffect(() => {
     if (open) {
-      setCompetence(defaultCompetence || competenceOptions[0]?.value || "2026-12-01");
+      setPeriod(
+        defaultPeriod !== undefined ? defaultPeriod : competenceOptions[0]?.value || "2026-12-01"
+      );
       setTitle("Fechamento Fiscal — Matriz");
       setIncludeXml(true);
       setIncludePdf(true);
       setIncludeXlsx(true);
       setIncludeSummaryPdf(true);
     }
-  }, [open, defaultCompetence, competenceOptions]);
+  }, [open, defaultPeriod, competenceOptions]);
 
   const hasContentSelected = includeXml || includePdf || includeXlsx || includeSummaryPdf;
 
@@ -39,7 +45,8 @@ export function ExportReportModal({ open, defaultCompetence, onClose, onGenerate
       const queuedReport = await enqueueReportJob({
         title,
         template_type: "CUSTOM_EXPORT",
-        competence_month: competence,
+        competence_month: isPeriodPreset(period) ? null : period || null,
+        period_preset: isPeriodPreset(period) ? period : null,
         status_filter: "ALL",
         document_filter: "ALL",
         include_xml: includeXml,
@@ -76,22 +83,32 @@ export function ExportReportModal({ open, defaultCompetence, onClose, onGenerate
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+              className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
             />
           </label>
 
           <label className="flex flex-col gap-gutter-xs">
-            <span className="font-label text-label-md text-light-on-surface">Competência</span>
+            <span className="font-label text-label-md text-light-on-surface">Período</span>
             <select
-              value={competence}
-              onChange={(e) => setCompetence(e.target.value)}
-              className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+              className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
             >
-              {competenceOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
+              <optgroup label="Período rápido">
+                {PERIOD_PRESET_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Por mês">
+                {competenceOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+              <option value="">Todo o período</option>
             </select>
           </label>
         </div>

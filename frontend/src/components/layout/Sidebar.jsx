@@ -13,15 +13,18 @@ export function Sidebar({
   const { user, logout, hasPermission } = useAuth();
   const navigate = useNavigate();
 
+  const canManageUsers = hasPermission("users:manage");
+
   const navItems = [
     { to: "/dashboard", icon: "dashboard", label: "Dashboard", visible: true },
     { to: "/notas-fiscais", icon: "description", label: "Notas Fiscais", visible: true },
+    { to: "/clientes", icon: "business", label: "Clientes", visible: true },
     { to: "/relatorios", icon: "assessment", label: "Relatórios", visible: true },
     {
       to: "/usuarios",
-      icon: "group",
-      label: "Usuários",
-      visible: hasPermission("users:manage"),
+      icon: canManageUsers ? "group" : "person",
+      label: canManageUsers ? "Usuários" : "Usuário",
+      visible: true,
     },
     {
       to: "/monitoramento",

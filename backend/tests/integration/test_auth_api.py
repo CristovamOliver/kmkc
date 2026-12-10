@@ -175,3 +175,53 @@ async def test_password_recovery_endpoints_removed(client: AsyncClient) -> None:
             json={"token": "x" * 24, "new_password": "NovaSenha@2026"},
         )
     ).status_code == 404
+
+
+async def test_user_voluntary_change_password_flow(client: AsyncClient) -> None:
+    settings = get_settings()
+    tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    # Wrong current password -> 422
+    wrong_resp = await client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": "WrongPassword@2026!",
+            "new_password": "AdminNova@2026!",
+        },
+    )
+    assert wrong_resp.status_code == 422
+
+    # Same password as current -> 422
+    same_resp = await client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": settings.seed_admin_password,
+            "new_password": settings.seed_admin_password,
+        },
+    )
+    assert same_resp.status_code == 422
+
+    # Valid voluntary password change succeeds and keeps current session usable
+    ok_resp = await client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": settings.seed_admin_password,
+            "new_password": "AdminNova@2026!",
+        },
+    )
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()["must_change_password"] is False
+    assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 200
+
+    # Old password fails; new password logs in cleanly
+    old_login = await client.post(
+        "/api/v1/auth/login",
+        json={"username": settings.seed_admin_username, "password": settings.seed_admin_password},
+    )
+    assert old_login.status_code == 401
+    new_tokens = await login_as(client, settings.seed_admin_username, "AdminNova@2026!")
+    assert new_tokens["user"]["must_change_password"] is False

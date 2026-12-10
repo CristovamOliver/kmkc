@@ -62,8 +62,6 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
   const { loading, error, setError, run } = useAsyncAction();
   const [invoice, setInvoice] = useState(null);
   const [copied, setCopied] = useState(false);
-  const [cancelMode, setCancelMode] = useState(false);
-  const [cancelReason, setCancelReason] = useState("");
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState(null);
@@ -81,8 +79,6 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
 
   useEffect(() => {
     setInvoice(null);
-    setCancelMode(false);
-    setCancelReason("");
     setDeleteMode(false);
     setEditMode(false);
     setEditForm(null);
@@ -102,7 +98,6 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
       issueDate: formState.issueDate,
       entryExitDate: formState.entryExitDate,
     });
-    setCancelMode(false);
     setDeleteMode(false);
     setSaveSuccess("");
     setError("");
@@ -183,11 +178,6 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
           reason,
         });
         setInvoice(updated);
-        setCancelMode(false);
-        setCancelReason("");
-        if (nextStatus === "CANCELLED") {
-          setEditMode(false);
-        }
         onUpdated?.();
       });
     } catch {
@@ -321,7 +311,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, invoiceNumber: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono"
                     />
                   </label>
 
@@ -335,7 +325,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, series: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono"
                     />
                   </label>
 
@@ -347,7 +337,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, operationType: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
                     >
                       <option value="INBOUND">Entrada</option>
                       <option value="OUTBOUND">Saída</option>
@@ -362,7 +352,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, fiscalModel: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
                     >
                       <option value="NFE">NF-e</option>
                       <option value="NFSE">NFS-e</option>
@@ -379,7 +369,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, issueDate: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md tabular-nums"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md tabular-nums"
                     />
                   </label>
 
@@ -395,7 +385,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, entryExitDate: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md tabular-nums"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md tabular-nums"
                     />
                   </label>
 
@@ -410,7 +400,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, issuerName: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
                     />
                   </label>
 
@@ -427,7 +417,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                         setEditForm((prev) => ({ ...prev, issuerDocument: e.target.value }))
                       }
                       placeholder="00.000.000/0001-00"
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono"
                     />
                   </label>
 
@@ -443,7 +433,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, totalAmount: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono tabular-nums"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono tabular-nums"
                     />
                   </label>
 
@@ -458,7 +448,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, recipientName: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
                     />
                   </label>
 
@@ -474,7 +464,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                         setEditForm((prev) => ({ ...prev, recipientDocument: e.target.value }))
                       }
                       placeholder="00.000.000/0001-00"
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono"
                     />
                   </label>
 
@@ -492,7 +482,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                         onChange={(e) =>
                           setEditForm((prev) => ({ ...prev, receivablePercentage: e.target.value }))
                         }
-                        className="w-full rounded bg-light-surface-container-lowest border border-light-outline-variant/70 pl-3 pr-8 py-2 text-body-md font-mono tabular-nums"
+                        className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 pl-3 pr-8 py-2 text-body-md font-mono tabular-nums"
                       />
                       <span className="pointer-events-none absolute right-3 font-mono text-body-sm text-light-on-surface-variant">
                         %
@@ -526,7 +516,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, accessKey: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-mono-sm font-mono"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-mono-sm font-mono"
                     />
                   </label>
 
@@ -541,7 +531,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       onChange={(e) =>
                         setEditForm((prev) => ({ ...prev, operationNature: e.target.value }))
                       }
-                      className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
                     />
                   </label>
                 </div>
@@ -648,14 +638,13 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
               </>
             )}
 
-            {invoice.status !== "CANCELLED" &&
-            (hasPermission("invoices:update_status") || hasPermission("invoices:cancel")) ? (
+            {invoice.status !== "CANCELLED" && hasPermission("invoices:update_status") ? (
               <div className="rounded bg-light-surface-container-low/50 border border-light-outline-variant/40 p-4 flex flex-col gap-3">
                 <span className="font-label text-label-md text-light-on-surface">
                   Ações de ciclo de status
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
-                  {hasPermission("invoices:update_status") && invoice.status !== "PAID" ? (
+                  {invoice.status !== "PAID" ? (
                     <Button
                       variant="primary"
                       icon="check_circle"
@@ -665,7 +654,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       Marcar como Pago
                     </Button>
                   ) : null}
-                  {hasPermission("invoices:update_status") && invoice.status === "PAID" ? (
+                  {invoice.status === "PAID" ? (
                     <Button
                       variant="secondary"
                       icon="schedule"
@@ -675,52 +664,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                       Voltar para Pendente
                     </Button>
                   ) : null}
-                  {hasPermission("invoices:cancel") ? (
-                    <Button
-                      variant="danger"
-                      icon="cancel"
-                      disabled={loading}
-                      onClick={() => setCancelMode((prev) => !prev)}
-                    >
-                      Cancelar nota
-                    </Button>
-                  ) : null}
                 </div>
-
-                {cancelMode ? (
-                  <div className="flex flex-col gap-2.5 pt-2 border-t border-light-outline-variant/30">
-                    <div
-                      role="alert"
-                      className="rounded bg-light-error-container/80 text-light-on-error-container px-3 py-2 font-body text-body-sm"
-                    >
-                      Atenção: o cancelamento é irreversível e preserva o registro na trilha de auditoria fiscal.
-                    </div>
-                    <label className="flex flex-col gap-1">
-                      <span className="font-label text-label-md text-light-on-surface">
-                        Motivo do cancelamento
-                      </span>
-                      <input
-                        type="text"
-                        value={cancelReason}
-                        onChange={(e) => setCancelReason(e.target.value)}
-                        placeholder="Informe o motivo obrigatório do cancelamento..."
-                        className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
-                      />
-                    </label>
-                    <div className="flex justify-end gap-2">
-                      <Button variant="secondary" onClick={() => setCancelMode(false)}>
-                        Manter nota
-                      </Button>
-                      <Button
-                        variant="danger"
-                        disabled={loading || !cancelReason.trim()}
-                        onClick={() => handleTransition("CANCELLED", cancelReason)}
-                      >
-                        Confirmar cancelamento
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
               </div>
             ) : null}
 
@@ -823,10 +767,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                   variant="danger"
                   icon="delete"
                   disabled={loading}
-                  onClick={() => {
-                    setCancelMode(false);
-                    setDeleteMode(true);
-                  }}
+                  onClick={() => setDeleteMode(true)}
                 >
                   Excluir nota
                 </Button>

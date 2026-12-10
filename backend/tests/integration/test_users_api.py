@@ -32,30 +32,69 @@ async def test_admin_creates_standard_user_with_permission_override(client: Asyn
     assert create_resp.status_code == 201
     created = create_resp.json()
     assert created["role"]["code"] == "user"
+    assert created["must_change_password"] is True
     assert "invoices:cancel" in created["permissions"]
     assert "users:manage" not in created["permissions"]
 
-    # Standard user cannot access user management or metadata endpoints
+    # Newly created user must change temporary password before accessing portal endpoints
     user_tokens = await login_as(client, "MarianaSantos", "User@2026!")
+    assert user_tokens["user"]["must_change_password"] is True
     user_headers = {"Authorization": f"Bearer {user_tokens['access_token']}"}
+    assert (await client.get("/api/v1/auth/me", headers=user_headers)).status_code == 200
+    assert (await client.get("/api/v1/invoices", headers=user_headers)).status_code == 403
+
+    # Completing mandatory password change unlocks portal endpoints
+    first_change = await client.post(
+        "/api/v1/auth/change-password",
+        headers=user_headers,
+        json={"current_password": "User@2026!", "new_password": "MarianaPersonal@2026!"},
+    )
+    assert first_change.status_code == 200
+    assert first_change.json()["must_change_password"] is False
+    assert (await client.get("/api/v1/invoices", headers=user_headers)).status_code == 200
+
+    # Standard user cannot access user management or metadata endpoints
     forbidden_resp = await client.get("/api/v1/users", headers=user_headers)
     assert forbidden_resp.status_code == 403
     assert (await client.get("/api/v1/users/metadata", headers=user_headers)).status_code == 403
 
-    # Admin changing user password must immediately revoke old access JWT and refresh token
+    # Admin changing user password must flag must_change_password=True and immediately revoke sessions
     pw_resp = await client.patch(
         f"/api/v1/users/{created['id']}",
         headers=admin_headers,
         json={"password": "NewUser@2026!"},
     )
     assert pw_resp.status_code == 200
+    assert pw_resp.json()["must_change_password"] is True
     assert (await client.get("/api/v1/auth/me", headers=user_headers)).status_code == 401
     assert (
         await client.post("/api/v1/auth/refresh", json={"refresh_token": user_tokens["refresh_token"]})
     ).status_code == 401
 
-    # Re-login with updated password succeeds (case-insensitive username)
+    # Re-login with admin-reset temporary password succeeds (case-insensitive username) and requires reset
     user_tokens = await login_as(client, "marianasantos", "NewUser@2026!")
+    assert user_tokens["user"]["must_change_password"] is True
+    temp_headers = {"Authorization": f"Bearer {user_tokens['access_token']}"}
+    assert (await client.get("/api/v1/invoices", headers=temp_headers)).status_code == 403
+
+    # User replaces temporary password with their own permanent password
+    second_change = await client.post(
+        "/api/v1/auth/change-password",
+        headers=temp_headers,
+        json={"current_password": "NewUser@2026!", "new_password": "MarianaFinal@2026!"},
+    )
+    assert second_change.status_code == 200
+    assert second_change.json()["must_change_password"] is False
+    assert (await client.get("/api/v1/invoices", headers=temp_headers)).status_code == 200
+
+    # Temporary password no longer works; new permanent password works
+    old_pw_login = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "MarianaSantos", "password": "NewUser@2026!"},
+    )
+    assert old_pw_login.status_code == 401
+    user_tokens = await login_as(client, "MarianaSantos", "MarianaFinal@2026!")
+    assert user_tokens["user"]["must_change_password"] is False
 
     # Admin can deactivate standard user, which must revoke active refresh tokens
     deact_resp = await client.post(
@@ -80,7 +119,7 @@ async def test_users_privilege_escalation_and_cross_unit_idor_blocked(
     admin_headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
     admin_id = admin_tokens["user"]["id"]
 
-    # Create a standard user delegated with users:manage override
+    # Standard user CANNOT receive users:manage permission on create or update
     delegated_resp = await client.post(
         "/api/v1/users",
         headers=admin_headers,
@@ -92,16 +131,44 @@ async def test_users_privilege_escalation_and_cross_unit_idor_blocked(
             "permission_overrides": [{"permission_code": "users:manage", "granted": True}],
         },
     )
-    assert delegated_resp.status_code == 201
-    delegated_tokens = await login_as(
-        client, "GestorDelegado", "User@2026!"
-    )
-    delegated_headers = {"Authorization": f"Bearer {delegated_tokens['access_token']}"}
+    assert delegated_resp.status_code == 403
 
-    # Delegated non-admin CANNOT create an admin or edit/deactivate an admin
+    standard_resp = await client.post(
+        "/api/v1/users",
+        headers=admin_headers,
+        json={
+            "full_name": "Colaborador Padrao",
+            "username": "ColaboradorPadrao",
+            "password": "User@2026!",
+            "role_code": "user",
+        },
+    )
+    assert standard_resp.status_code == 201
+    standard_id = standard_resp.json()["id"]
+
+    grant_manage_resp = await client.patch(
+        f"/api/v1/users/{standard_id}",
+        headers=admin_headers,
+        json={
+            "permission_overrides": [{"permission_code": "users:manage", "granted": True}],
+        },
+    )
+    assert grant_manage_resp.status_code == 403
+
+    standard_tokens = await login_as(client, "ColaboradorPadrao", "User@2026!")
+    standard_headers = {"Authorization": f"Bearer {standard_tokens['access_token']}"}
+    assert (
+        await client.post(
+            "/api/v1/auth/change-password",
+            headers=standard_headers,
+            json={"current_password": "User@2026!", "new_password": "ColabPersonal@2026!"},
+        )
+    ).status_code == 200
+
+    # Standard user CANNOT create an admin or edit/deactivate an admin
     create_admin = await client.post(
         "/api/v1/users",
-        headers=delegated_headers,
+        headers=standard_headers,
         json={
             "full_name": "Fake Admin",
             "username": "FakeAdmin",
@@ -113,14 +180,14 @@ async def test_users_privilege_escalation_and_cross_unit_idor_blocked(
 
     edit_admin = await client.patch(
         f"/api/v1/users/{admin_id}",
-        headers=delegated_headers,
+        headers=standard_headers,
         json={"full_name": "Hacked"},
     )
     assert edit_admin.status_code == 403
 
     deact_admin = await client.post(
         f"/api/v1/users/{admin_id}/deactivate",
-        headers=delegated_headers,
+        headers=standard_headers,
     )
     assert deact_admin.status_code == 403
 

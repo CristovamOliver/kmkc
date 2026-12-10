@@ -94,7 +94,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.operationType}
             disabled={disabled}
             onChange={(e) => onChange({ operationType: e.target.value })}
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
           >
             <option value="INBOUND">Entrada (Compra / Serviço)</option>
             <option value="OUTBOUND">Saída (Faturamento)</option>
@@ -107,7 +107,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.fiscalModel}
             disabled={disabled}
             onChange={(e) => onChange({ fiscalModel: e.target.value })}
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
           >
             <option value="NFE">NF-e</option>
             <option value="NFSE">NFS-e</option>
@@ -120,7 +120,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.initialStatus}
             disabled={disabled}
             onChange={(e) => onChange({ initialStatus: e.target.value })}
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
           >
             <option value="PENDING">Pendente</option>
             <option value="PAID">Pago</option>
@@ -136,7 +136,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.invoiceNumber}
             onChange={(e) => onChange({ invoiceNumber: e.target.value })}
             placeholder="Ex.: 004130"
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
           />
         </label>
 
@@ -149,7 +149,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.series}
             onChange={(e) => onChange({ series: e.target.value })}
             placeholder="Ex.: 1 ou U"
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
           />
         </label>
 
@@ -162,7 +162,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.totalAmount}
             onChange={(e) => onChange({ totalAmount: e.target.value })}
             placeholder="0,00"
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono tabular-nums disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono tabular-nums disabled:opacity-60"
           />
         </label>
 
@@ -175,7 +175,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.issuerDocument}
             onChange={(e) => onChange({ issuerDocument: e.target.value })}
             placeholder="00.000.000/0001-00"
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono disabled:opacity-60"
           />
         </label>
 
@@ -187,7 +187,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.issuerName}
             onChange={(e) => onChange({ issuerName: e.target.value })}
             placeholder="Nome do emitente"
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
           />
         </label>
 
@@ -204,7 +204,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
               value={fields.receivablePercentage}
               onChange={(e) => onChange({ receivablePercentage: e.target.value })}
               placeholder="5"
-              className="w-full rounded bg-light-surface-container-lowest border border-light-outline-variant/70 pl-3 pr-8 py-2 text-body-md font-mono tabular-nums disabled:opacity-60"
+              className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 pl-3 pr-8 py-2 text-body-md font-mono tabular-nums disabled:opacity-60"
             />
             <span className="pointer-events-none absolute right-3 font-mono text-body-sm text-light-on-surface-variant">
               %
@@ -233,7 +233,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.accessKey}
             onChange={(e) => onChange({ accessKey: e.target.value })}
             placeholder="35261212345678000190550010000041281029384756"
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-mono-sm font-mono disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-mono-sm font-mono disabled:opacity-60"
           />
         </label>
 
@@ -245,7 +245,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             value={fields.operationNature}
             onChange={(e) => onChange({ operationNature: e.target.value })}
             placeholder="Ex.: Compra para manutenção de frota"
-            className="rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
           />
         </label>
       </div>

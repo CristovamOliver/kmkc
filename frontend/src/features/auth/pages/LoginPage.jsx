@@ -5,7 +5,7 @@ import { useAsyncAction } from "../../../hooks/useAsyncAction";
 import { useAuth } from "../../../store/AuthContext";
 
 export function LoginPage() {
-  const { isAuthenticated, login } = useAuth();
+  const { user, isAuthenticated, login } = useAuth();
   const navigate = useNavigate();
   const { loading, error, run } = useAsyncAction();
 
@@ -15,15 +15,22 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return (
+      <Navigate
+        to={user?.must_change_password ? "/alterar-senha" : "/dashboard"}
+        replace
+      />
+    );
   }
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     try {
       await run(async () => {
-        await login({ username, password, rememberMe });
-        navigate("/dashboard", { replace: true });
+        const loggedUser = await login({ username, password, rememberMe });
+        navigate(loggedUser?.must_change_password ? "/alterar-senha" : "/dashboard", {
+          replace: true,
+        });
       });
     } catch {
       // Erro exibido pelo useAsyncAction

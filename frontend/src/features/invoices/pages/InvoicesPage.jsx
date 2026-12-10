@@ -116,7 +116,7 @@ export function InvoicesPage() {
   }, []);
 
   return (
-    <AppShell searchQuery={search} onSearchChange={setSearch}>
+    <AppShell showSearch={false}>
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
         <div>
           <h1 className="font-headline text-headline-lg text-light-on-surface">
@@ -134,7 +134,27 @@ export function InvoicesPage() {
       </section>
 
       <GlassCard className="p-gutter-md border-t-2 border-t-[#98B9E8] dark:border-t-[#E05252] bg-[#DCE4F0]/90 dark:bg-[#0E223E]/90">
-        <div className="mx-auto max-w-4xl grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+        <div className="mx-auto max-w-6xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md items-end">
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-primary">Buscar</span>
+            <div className="relative flex items-center">
+              <span
+                aria-hidden="true"
+                className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 pointer-events-none"
+              >
+                search
+              </span>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Buscar notas fiscais"
+                placeholder="Nome / Razão social ou CNPJ"
+                className="w-full h-[42px] rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] pl-9 pr-3 py-2 text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/70 hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
+              />
+            </div>
+          </label>
+
           <label className="flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-primary">
               Tipo de operação
@@ -142,7 +162,7 @@ export function InvoicesPage() {
             <select
               value={operationType}
               onChange={(e) => setOperationType(e.target.value)}
-              className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
+              className="w-full h-[42px] rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
             >
               <option value="">Todos os tipos</option>
               <option value="INBOUND">Entrada</option>
@@ -155,7 +175,7 @@ export function InvoicesPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
+              className="w-full h-[42px] rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
             >
               <option value="">Todos os status</option>
               <option value="PAID">Pago</option>
@@ -171,7 +191,7 @@ export function InvoicesPage() {
             <select
               value={competenceMonth}
               onChange={(e) => setCompetenceMonth(e.target.value)}
-              className="rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
+              className="w-full h-[42px] rounded bg-[#EDF2F8]/95 dark:bg-[#132B4D] border border-[#AEBED4] dark:border-[#2C4B78] px-3 py-2 text-body-md text-light-on-surface hover:border-[#98B9E8] focus:border-light-primary focus:ring-2 focus:ring-[#98B9E8]/40 focus:outline-none"
             >
               <option value="">Todas as competências</option>
               {competenceOptions.map((opt) => (

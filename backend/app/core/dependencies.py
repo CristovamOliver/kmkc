@@ -17,11 +17,11 @@ from app.modules.users.service import resolve_effective_permissions
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{get_settings().api_prefix}/auth/token")
 
 
-async def get_current_user(
+async def get_authenticated_user(
     token: str = Depends(oauth2_scheme),
     session: AsyncSession = Depends(get_db_session),
 ) -> User:
-    """Validate Bearer JWT token and load active user with role & permissions."""
+    """Validate Bearer JWT token and load active user (allows pending password change)."""
     try:
         payload = decode_access_token(token)
         user_id = UUID(payload["sub"])
@@ -41,6 +41,17 @@ async def get_current_user(
     if not user or not user.is_active:
         raise UnauthorizedException("Usuário inativo ou não encontrado.")
     return user
+
+
+async def get_current_user(
+    current_user: User = Depends(get_authenticated_user),
+) -> User:
+    """Return authenticated user and block portal access while a temporary password is pending."""
+    if current_user.must_change_password:
+        raise ForbiddenException(
+            "É obrigatório alterar sua senha temporária antes de acessar o sistema."
+        )
+    return current_user
 
 
 def require_permission(permission_code: str) -> Callable[..., User]:

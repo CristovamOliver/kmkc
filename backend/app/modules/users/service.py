@@ -121,6 +121,13 @@ class UserService:
             raise ForbiddenException("Não é permitido criar contas de Super Administrador.")
         if any(o.permission_code == "system:monitor" for o in payload.permission_overrides):
             raise ForbiddenException("Não é permitido atribuir a permissão system:monitor.")
+        if payload.role_code == "user" and any(
+            o.permission_code == "users:manage" and o.granted
+            for o in payload.permission_overrides
+        ):
+            raise ForbiddenException(
+                "A permissão de gerenciar usuários e permissões é exclusiva de administradores."
+            )
         if payload.role_code == "admin" and actor.role.code not in ("admin", "super_admin"):
             raise ForbiddenException(
                 "Apenas administradores do sistema podem criar contas de administrador."
@@ -153,6 +160,7 @@ class UserService:
             department_id=payload.department_id,
             unit_id=actor.unit_id,
             is_active=True,
+            must_change_password=True,
         )
         await self.repo.create_user(user)
         if payload.permission_overrides:
@@ -207,11 +215,22 @@ class UserService:
 
         if payload.password is not None:
             user.password_hash = hash_password(payload.password)
+            if user.id != actor.id:
+                user.must_change_password = True
             should_revoke_sessions = True
+
+        effective_role_code = payload.role_code or user.role.code
 
         if payload.permission_overrides is not None:
             if any(o.permission_code == "system:monitor" for o in payload.permission_overrides):
                 raise ForbiddenException("Não é permitido atribuir a permissão system:monitor.")
+            if effective_role_code == "user" and any(
+                o.permission_code == "users:manage" and o.granted
+                for o in payload.permission_overrides
+            ):
+                raise ForbiddenException(
+                    "A permissão de gerenciar usuários e permissões é exclusiva de administradores."
+                )
             perm_map = await self.repo.get_permissions_by_codes(
                 [o.permission_code for o in payload.permission_overrides]
             )
