@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { extractErrorMessage } from "../services/apiClient";
 import { reportsService } from "../services/reportsService";
-import { triggerBlobDownload } from "../utils/formatters";
+import { stripAccents, triggerBlobDownload } from "../utils/formatters";
 import { useAuth } from "./AuthContext";
 
 const ReportJobsContext = createContext(null);
@@ -15,11 +15,8 @@ function storageKeyForUser(userId) {
 
 function buildDownloadFilename(job) {
   const ext = (job.export_format || "zip").toLowerCase();
-  const baseName = (job.title || "pacote_contabil")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9_-]+/g, "_")
+  const baseName = stripAccents(job.title || "pacote_contabil")
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 80) || "pacote_contabil";
   return `${baseName}.${ext}`;

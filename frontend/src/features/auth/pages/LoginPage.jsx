@@ -17,7 +17,7 @@ export function LoginPage() {
   if (isAuthenticated) {
     return (
       <Navigate
-        to={user?.must_change_password ? "/alterar-senha" : "/dashboard"}
+        to={user?.must_change_password ? "/alterar-senha" : "/home"}
         replace
       />
     );
@@ -28,7 +28,7 @@ export function LoginPage() {
     try {
       await run(async () => {
         const loggedUser = await login({ username, password, rememberMe });
-        navigate(loggedUser?.must_change_password ? "/alterar-senha" : "/dashboard", {
+        navigate(loggedUser?.must_change_password ? "/alterar-senha" : "/home", {
           replace: true,
         });
       });

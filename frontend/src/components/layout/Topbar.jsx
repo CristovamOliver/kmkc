@@ -58,7 +58,7 @@ export function Topbar({
       return;
     }
     if (searchQuery?.trim()) {
-      navigate(`/notas-fiscais?search=${encodeURIComponent(searchQuery.trim())}`);
+      navigate(`/clientes?search=${encodeURIComponent(searchQuery.trim())}`);
     }
   };
 

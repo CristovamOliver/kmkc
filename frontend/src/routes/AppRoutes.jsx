@@ -16,11 +16,6 @@ const DashboardPage = lazy(() =>
     default: m.DashboardPage,
   }))
 );
-const InvoicesPage = lazy(() =>
-  import("../features/invoices/pages/InvoicesPage").then((m) => ({
-    default: m.InvoicesPage,
-  }))
-);
 const ClientsPage = lazy(() =>
   import("../features/clients/pages/ClientsPage").then((m) => ({
     default: m.ClientsPage,
@@ -43,10 +38,9 @@ const SystemMonitorPage = lazy(() =>
 const ROUTE_LABELS = {
   "/login": "Carregando acesso...",
   "/alterar-senha": "Carregando alteração de senha...",
-  "/dashboard": "Carregando Dashboard...",
-  "/notas-fiscais": "Carregando Notas Fiscais...",
+  "/home": "Carregando Home...",
   "/clientes": "Carregando Clientes...",
-  "/relatorios": "Carregando Relatórios Fiscais...",
+  "/relatorios": "Carregando Relatórios...",
   "/usuarios": "Carregando Usuários...",
   "/monitoramento": "Carregando Monitoramento...",
 };
@@ -98,21 +92,14 @@ export function AppRoutes() {
           }
         />
         <Route
-          path="/dashboard"
+          path="/home"
           element={
             <ProtectedRoute>
               <DashboardPage />
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/notas-fiscais"
-          element={
-            <ProtectedRoute>
-              <InvoicesPage />
-            </ProtectedRoute>
-          }
-        />
+        <Route path="/dashboard" element={<Navigate to="/home" replace />} />
         <Route
           path="/clientes"
           element={
@@ -121,6 +108,8 @@ export function AppRoutes() {
             </ProtectedRoute>
           }
         />
+        <Route path="/notas-fiscais" element={<Navigate to="/clientes" replace />} />
+        <Route path="/clientes-teste" element={<Navigate to="/clientes" replace />} />
         <Route
           path="/relatorios"
           element={
@@ -145,7 +134,7 @@ export function AppRoutes() {
             </ProtectedRoute>
           }
         />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<Navigate to="/home" replace />} />
       </Routes>
     </Suspense>
   );

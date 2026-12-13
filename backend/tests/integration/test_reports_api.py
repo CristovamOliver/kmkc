@@ -50,7 +50,7 @@ async def test_reports_summary_and_async_worker_exports(
         "/api/v1/invoices",
         headers=headers,
         files={"file": ("nfe_4129.xml", nov_xml, "application/xml")},
-        data={"initial_status": "PAID", "issue_date": "2026-11-26T10:00:00-03:00"},
+        data={"initial_status": "PENDING", "issue_date": "2026-11-26T10:00:00-03:00"},
     )
     assert upload_nov_resp.status_code == 201
     assert upload_nov_resp.json()["competence_month"] == "2026-12-01"
@@ -183,19 +183,27 @@ async def test_reports_summary_and_async_worker_exports(
     assert ws.views.sheetView[0].showGridLines is False
     assert len(ws._images) == 1
     assert ws["A8"].value == "Nome / Razão social"
-    assert ws["D8"].value == "Data de inclusão"
-    assert ws["A9"].value == "Auto Pecas Meridional Ltda"
-    assert ws["D9"].value is not None
-    assert ws["E9"].value == 3480.0
-    assert ws["E9"].number_format == '"R$" #,##0.00;-"R$" #,##0.00'
-    assert ws["F9"].value == 174.0
-    assert ws["E10"].value == 3480.0
-    assert ws["F10"].value == 174.0
-    assert ws["D11"].value in (None, "")
-    assert ws["E11"].value == "=SUM(E9:E10)"
-    assert ws["E11"].number_format == '"Total: R$" #,##0.00;-"Total: R$" #,##0.00'
+    assert ws["C8"].value == "Data de inclusão"
+    assert ws["E8"].value == "Comissão"
+    assert ws["F8"].value == "Valor pago com comissão (R$)"
+    assert ws["G8"].value == "Valor pendente (R$)"
+    assert ws["A9"].value == "KMKC Transportes & Turismo Ltda"
+    assert ws["C9"].value is not None
+    assert ws["D9"].value == 3480.0
+    assert ws["D9"].number_format == '"R$" #,##0.00;-"R$" #,##0.00'
+    assert ws["E9"].value == "5%"
+    assert ws["D10"].value == 3480.0
+    assert ws["E10"].value == "5%"
+    # One PAID invoice (F=174, G=0) and one PENDING invoice (F=0, G=174)
+    assert sorted([ws["F9"].value, ws["F10"].value]) == [0.0, 174.0]
+    assert sorted([ws["G9"].value, ws["G10"].value]) == [0.0, 174.0]
+    assert ws["C11"].value in (None, "")
+    assert ws["D11"].value == "=SUM(D9:D10)"
+    assert ws["D11"].number_format == '"Total: R$" #,##0.00;-"Total: R$" #,##0.00'
     assert ws["F11"].value == "=SUM(F9:F10)"
     assert ws["F11"].number_format == '"Total: R$" #,##0.00;-"Total: R$" #,##0.00'
+    assert ws["G11"].value == "=SUM(G9:G10)"
+    assert ws["G11"].number_format == '"Total: R$" #,##0.00;-"Total: R$" #,##0.00'
 
     # Verify direct Summary PDF
     summary_pdf_dl = await client.get(
@@ -208,16 +216,56 @@ async def test_reports_summary_and_async_worker_exports(
     dl_resp = await client.get(f"/api/v1/reports/{report_id}/download", headers=headers)
     assert dl_resp.status_code == 200
     csv_text = dl_resp.content.decode("utf-8-sig")
-    assert "Nome / Razão social;CNPJ / CPF;Data de emissão;Data de inclusão;Valor total (R$);Valor a receber (R$);Tipo de operação;Status" in csv_text
+    assert "Nome / Razão social;Data de emissão;Data de inclusão;Valor total (R$);Comissão;Valor pago com comissão (R$);Valor pendente (R$);Status" in csv_text
     assert ";04/12/2026;" in csv_text
     assert ";26/11/2026;" in csv_text
-    assert ";3480,00;174,00;Entrada;Pago" in csv_text
-    assert ";;;;Total: 6960,00;Total: 348,00;;" in csv_text
+    assert ";3480,00;5%;174,00;0,00;Pago" in csv_text
+    assert ";3480,00;5%;0,00;174,00;Pendente" in csv_text
+    assert ";;;Total: 6960,00;;Total: 174,00;Total: 174,00;" in csv_text
 
     # Verify Pending Audit PDF
     pdf_dl = await client.get(f"/api/v1/reports/{pdf_resp.json()['id']}/download", headers=headers)
     assert pdf_dl.status_code == 200
     assert pdf_dl.content.startswith(b"%PDF-")
+
+    # Verify CUSTOM_EXPORT respects status_filter='PENDING' (returns only the 1 pending invoice)
+    pending_xlsx_resp = await client.post(
+        "/api/v1/reports/export",
+        headers=headers,
+        json={
+            "title": "Fechamento_Dezembro_2026",
+            "template_type": "CUSTOM_EXPORT",
+            "competence_month": "2026-12-01",
+            "status_filter": "PENDING",
+            "document_filter": "ALL",
+            "include_xml": False,
+            "include_pdf": False,
+            "include_csv": False,
+            "include_xlsx": True,
+            "include_summary_pdf": False,
+        },
+    )
+    assert pending_xlsx_resp.status_code == 202
+    assert await _drain_report_queue(db_session) == 1
+
+    pending_status = await client.get(
+        f"/api/v1/reports/{pending_xlsx_resp.json()['id']}", headers=headers
+    )
+    assert pending_status.status_code == 200
+    assert pending_status.json()["total_invoices"] == 1
+
+    pending_dl = await client.get(
+        f"/api/v1/reports/{pending_xlsx_resp.json()['id']}/download", headers=headers
+    )
+    assert pending_dl.status_code == 200
+    pending_wb = load_workbook(io.BytesIO(pending_dl.content))
+    pending_ws = pending_wb.active
+    assert pending_ws is not None
+    assert pending_ws["H9"].value == "Pendente"
+    assert pending_ws["F9"].value == 0.0
+    assert pending_ws["G9"].value == 174.0
+    # Row 10 is the TOTAL row (only 1 data row in row 9)
+    assert pending_ws["D10"].value == "=SUM(D9:D9)"
 
 
 async def test_reports_history_delete_and_bulk_delete_admin_only(
@@ -312,7 +360,10 @@ async def test_csv_export_neutralizes_formula_injection(
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     malicious_xml = SAMPLE_NFE_XML.replace(
-        b"<xNome>Auto Pecas Meridional Ltda</xNome>",
+        b"<CNPJ>09876543000121</CNPJ>",
+        b"<CNPJ>99888777000166</CNPJ>",
+    ).replace(
+        b"<xNome>KMKC Transportes &amp; Turismo Ltda</xNome>",
         b"<xNome>=CMD|' /C calc'!A0</xNome>",
     )
     upload_resp = await client.post(
@@ -341,7 +392,9 @@ async def test_csv_export_neutralizes_formula_injection(
     assert dl_resp.status_code == 200
     csv_text = dl_resp.content.decode("utf-8-sig")
     assert "'=CMD|' /C calc'!A0;" in csv_text
-    assert ".." not in dl_resp.headers.get("content-disposition", "")
+    content_disp = dl_resp.headers.get("content-disposition", "")
+    assert ".." not in content_disp
+    assert "Planilha_Injecao_2026_12.csv" in content_disp
 
 
 async def test_stale_processing_report_job_is_requeued_and_completed(
@@ -428,12 +481,12 @@ async def test_period_presets_last_7_days_and_last_14_days_across_clients_and_re
     assert sum_14d.json()["total_count"] == 1
     assert "Últimos 14 dias" in (sum_14d.json()["period_label"] or "")
 
-    # Export Excel report using LAST_7_DAYS preset without competence_month
+    # Export Excel report using LAST_7_DAYS preset without competence_month (accented title)
     export_7d = await client.post(
         "/api/v1/reports/export",
         headers=headers,
         json={
-            "title": "Fechamento Semanal",
+            "title": "Fechamento_Últimos_7_dias",
             "template_type": "CUSTOM_EXPORT",
             "competence_month": None,
             "period_preset": "LAST_7_DAYS",
@@ -450,8 +503,9 @@ async def test_period_presets_last_7_days_and_last_14_days_across_clients_and_re
     assert await _drain_report_queue(db_session) == 1
     dl = await client.get(f"/api/v1/reports/{job_id}/download", headers=headers)
     assert dl.status_code == 200
+    assert "Fechamento_Ultimos_7_dias.xlsx" in dl.headers.get("content-disposition", "")
     wb = load_workbook(io.BytesIO(dl.content))
     ws = wb.active
     assert ws is not None
     assert "Últimos 7 dias" in str(ws["A6"].value)
-    assert ws["A9"].value == "Auto Pecas Meridional Ltda"
+    assert ws["A9"].value == "KMKC Transportes & Turismo Ltda"

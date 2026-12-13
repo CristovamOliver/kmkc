@@ -38,7 +38,7 @@ export function ForceChangePasswordPage() {
       await run(async () => {
         const updated = await changePassword({ currentPassword, newPassword });
         const target =
-          updated?.role?.code === "super_admin" ? "/monitoramento" : "/dashboard";
+          updated?.role?.code === "super_admin" ? "/monitoramento" : "/home";
         navigate(target, { replace: true });
       });
     } catch {

@@ -279,14 +279,18 @@ class InvoiceService:
 
         recipient_party = None
         final_recipient_doc = (recipient_document or parsed.recipient.document_number or "").strip()
-        if not final_recipient_doc and final_op == "INBOUND":
-            final_recipient_doc = actor_snapshot.unit_cnpj
-            recipient_name = recipient_name or actor_snapshot.unit_legal_name
+        final_recipient_name = (recipient_name or parsed.recipient.legal_name or "").strip() or None
 
         if final_recipient_doc:
             recipient_party = await self.party_repo.upsert_party(
                 raw_document=final_recipient_doc,
-                legal_name=recipient_name or parsed.recipient.legal_name,
+                legal_name=final_recipient_name,
+                city=parsed.recipient.city,
+                state=parsed.recipient.state,
+            )
+        elif final_recipient_name:
+            recipient_party = await self.party_repo.upsert_party_by_name(
+                legal_name=final_recipient_name,
                 city=parsed.recipient.city,
                 state=parsed.recipient.state,
             )
@@ -632,6 +636,11 @@ class InvoiceService:
                     raw_document=raw_rec_doc,
                     legal_name=raw_rec_name,
                     overwrite_name=raw_rec_name is not None,
+                )
+                inv.recipient_id = recipient_party.id
+            elif raw_rec_name:
+                recipient_party = await self.party_repo.upsert_party_by_name(
+                    legal_name=raw_rec_name,
                 )
                 inv.recipient_id = recipient_party.id
             elif "recipient_document" in fields_set:

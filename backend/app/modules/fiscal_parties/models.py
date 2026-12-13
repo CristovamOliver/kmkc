@@ -18,7 +18,7 @@ class FiscalParty(Base):
     __tablename__ = "fiscal_parties"
     __table_args__ = (
         UniqueConstraint("document_number", name="uq_fiscal_parties_document"),
-        CheckConstraint("document_type IN ('CNPJ', 'CPF')", name="doc_type"),
+        CheckConstraint("document_type IN ('CNPJ', 'CPF', 'EXT')", name="doc_type"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)

@@ -21,11 +21,11 @@ export function ProtectedRoute({ children, permission, allowPasswordChange = fal
   }
 
   if (!user?.must_change_password && allowPasswordChange) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/home" replace />;
   }
 
   if (permission && !hasPermission(permission)) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/home" replace />;
   }
 
   return children;

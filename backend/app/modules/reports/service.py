@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -7,6 +8,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictException, NotFoundException, ValidationAppException
+from app.modules.fiscal_parties.repository import normalize_client_display_name
 from app.modules.invoices.repository import InvoiceRepository, resolve_period_preset_bounds
 from app.modules.reports.models import FiscalReport
 from app.modules.reports.repository import ReportRepository
@@ -21,6 +23,11 @@ from app.modules.reports.schemas import (
 from app.modules.users.models import User
 from app.shared.schemas import PaginatedResponse
 from app.shared.storage import LocalFileStorage
+
+
+def _strip_accents(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value)
+    return "".join(ch for ch in normalized if not unicodedata.combining(ch))
 
 
 def map_document_filter(document_filter: str) -> tuple[str | None, str | None]:
@@ -165,7 +172,7 @@ class ReportService:
             )
             if not party:
                 raise NotFoundException("Cliente não encontrado ou sem notas fiscais ativas.")
-            party_name = party.legal_name
+            party_name = normalize_client_display_name(party.legal_name) or party.legal_name
             party_document = party.document_number
 
         status_val = None if payload.status_filter == "ALL" else payload.status_filter
@@ -316,13 +323,26 @@ class ReportService:
             "zip": "application/zip",
             "pdf": "application/pdf",
         }
-        safe_title = re.sub(r"[^a-zA-Z0-9_-]+", "_", report.title.lower()).strip("_")[:80] or "relatorio"
+        ascii_title = _strip_accents(report.title)
+        safe_title = re.sub(r"[^a-zA-Z0-9_-]+", "_", ascii_title).strip("_")[:80] or "relatorio"
         applied = report.filters_applied or {}
         preset = applied.get("period_preset")
         if preset == "LAST_7_DAYS":
-            return path, f"{safe_title}_ultimos_7_dias.{ext}", mime_map[ext]
+            suffix = "_ultimos_7_dias"
+            filename = (
+                f"{safe_title}.{ext}"
+                if safe_title.lower().endswith(suffix)
+                else f"{safe_title}{suffix}.{ext}"
+            )
+            return path, filename, mime_map[ext]
         if preset == "LAST_14_DAYS":
-            return path, f"{safe_title}_ultimos_14_dias.{ext}", mime_map[ext]
+            suffix = "_ultimos_14_dias"
+            filename = (
+                f"{safe_title}.{ext}"
+                if safe_title.lower().endswith(suffix)
+                else f"{safe_title}{suffix}.{ext}"
+            )
+            return path, filename, mime_map[ext]
         if applied.get("all_periods"):
             return path, f"{safe_title}.{ext}", mime_map[ext]
         return path, f"{safe_title}_{report.competence_month.strftime('%Y_%m')}.{ext}", mime_map[ext]

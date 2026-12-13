@@ -173,15 +173,45 @@ def _extract_pdf_issuer_name(text_content: str) -> str | None:
     return None
 
 
+def _extract_pdf_recipient_document(
+    text_content: str, issuer_doc: str | None
+) -> str | None:
+    """Extract recipient CNPJ or CPF from the DESTINATÁRIO / REMETENTE section."""
+    dest_block = re.search(
+        r"DESTINAT[ÁA]RIO\s*/?\s*REMETENTE([\s\S]{0,400})",
+        text_content,
+        re.IGNORECASE,
+    )
+    if dest_block:
+        snippet = dest_block.group(1)
+        for pattern in (r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}", r"\d{3}\.\d{3}\.\d{3}-\d{2}"):
+            for match in re.findall(pattern, snippet):
+                digits = _digits_only(match)
+                if digits and digits != issuer_doc:
+                    return digits
+
+    cnpjs = [_digits_only(c) for c in re.findall(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}", text_content)]
+    for cnpj in cnpjs:
+        if cnpj and cnpj != issuer_doc:
+            return cnpj
+    return None
+
+
 def _extract_pdf_recipient_name(text_content: str) -> str | None:
-    # 1. Bloco "DESTINATÁRIO / REMETENTE" -> "NOME / RAZÃO SOCIAL"
+    # 1. Bloco "DESTINATÁRIO / REMETENTE" -> "NOME / RAZÃO SOCIAL" (linha seguinte)
     dest_match = re.search(
         r"DESTINAT[ÁA]RIO\s*/?\s*REMETENTE[\s\S]{0,120}?NOME\s*/?\s*RAZ[ÃA]O\s+SOCIAL\s*[:\-]?\s*\n\s*([^\n]+)",
         text_content,
         re.IGNORECASE,
     )
     if dest_match:
-        name = _clean_party_name(dest_match.group(1))
+        raw_line = re.split(
+            r"\s+(?:CNPJ|CPF|DATA\s+D[AE]\s+EMISS)",
+            dest_match.group(1),
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0]
+        name = _clean_party_name(raw_line)
         if name:
             return name
 
@@ -401,16 +431,13 @@ def parse_pdf_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
         if serie_match:
             result.series = serie_match.group(1)
 
-    # 4. CNPJs and Party Names (Emitente / Destinatário)
+    # 4. CNPJs/CPFs and Party Names (Emitente / Destinatário)
     cnpjs = [_digits_only(c) for c in re.findall(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}", text_content)]
-    if cnpjs:
-        if not result.issuer.document_number:
-            result.issuer.document_number = cnpjs[0]
-        if len(cnpjs) > 1:
-            for cnpj in cnpjs[1:]:
-                if cnpj != result.issuer.document_number:
-                    result.recipient.document_number = cnpj
-                    break
+    if cnpjs and not result.issuer.document_number:
+        result.issuer.document_number = cnpjs[0]
+    result.recipient.document_number = _extract_pdf_recipient_document(
+        text_content, result.issuer.document_number
+    )
 
     result.issuer.legal_name = _extract_pdf_issuer_name(text_content)
     result.recipient.legal_name = _extract_pdf_recipient_name(text_content)

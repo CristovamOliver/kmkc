@@ -6,18 +6,34 @@ import { useReportJobs } from "../../../store/ReportJobsContext";
 import {
   PERIOD_PRESET_OPTIONS,
   buildCompetenceOptions,
+  formatPeriodLabel,
   isPeriodPreset,
+  stripAccents,
 } from "../../../utils/formatters";
 
-export function ExportReportModal({ open, defaultPeriod, onClose, onGenerated }) {
+function buildDefaultReportTitle(periodValue) {
+  const label = stripAccents(formatPeriodLabel(periodValue));
+  return `Fechamento_${label.replace(/\s+/g, "_")}`;
+}
+
+export function ExportReportModal({
+  open,
+  defaultPeriod,
+  defaultStatus = "ALL",
+  onClose,
+  onGenerated,
+}) {
   const { loading, error, run } = useAsyncAction();
   const { enqueueReportJob } = useReportJobs();
   const competenceOptions = useMemo(() => buildCompetenceOptions(12), []);
 
-  const [period, setPeriod] = useState(
-    defaultPeriod !== undefined ? defaultPeriod : competenceOptions[0]?.value || "2026-12-01"
-  );
-  const [title, setTitle] = useState("Fechamento Fiscal — Matriz");
+  const initialPeriod =
+    defaultPeriod !== undefined ? defaultPeriod : competenceOptions[0]?.value || "2026-12-01";
+
+  const [period, setPeriod] = useState(initialPeriod);
+  const [statusFilter, setStatusFilter] = useState(defaultStatus || "ALL");
+  const [title, setTitle] = useState(() => buildDefaultReportTitle(initialPeriod));
+  const [titleTouched, setTitleTouched] = useState(false);
   const [includeXml, setIncludeXml] = useState(true);
   const [includePdf, setIncludePdf] = useState(true);
   const [includeXlsx, setIncludeXlsx] = useState(true);
@@ -25,16 +41,25 @@ export function ExportReportModal({ open, defaultPeriod, onClose, onGenerated })
 
   useEffect(() => {
     if (open) {
-      setPeriod(
-        defaultPeriod !== undefined ? defaultPeriod : competenceOptions[0]?.value || "2026-12-01"
-      );
-      setTitle("Fechamento Fiscal — Matriz");
+      const nextPeriod =
+        defaultPeriod !== undefined ? defaultPeriod : competenceOptions[0]?.value || "2026-12-01";
+      setPeriod(nextPeriod);
+      setStatusFilter(defaultStatus || "ALL");
+      setTitle(buildDefaultReportTitle(nextPeriod));
+      setTitleTouched(false);
       setIncludeXml(true);
       setIncludePdf(true);
       setIncludeXlsx(true);
       setIncludeSummaryPdf(true);
     }
-  }, [open, defaultPeriod, competenceOptions]);
+  }, [open, defaultPeriod, defaultStatus, competenceOptions]);
+
+  const handlePeriodChange = (nextPeriod) => {
+    setPeriod(nextPeriod);
+    if (!titleTouched) {
+      setTitle(buildDefaultReportTitle(nextPeriod));
+    }
+  };
 
   const hasContentSelected = includeXml || includePdf || includeXlsx || includeSummaryPdf;
 
@@ -47,7 +72,7 @@ export function ExportReportModal({ open, defaultPeriod, onClose, onGenerated })
         template_type: "CUSTOM_EXPORT",
         competence_month: isPeriodPreset(period) ? null : period || null,
         period_preset: isPeriodPreset(period) ? period : null,
-        status_filter: "ALL",
+        status_filter: statusFilter || "ALL",
         document_filter: "ALL",
         include_xml: includeXml,
         include_pdf: includePdf,
@@ -65,7 +90,7 @@ export function ExportReportModal({ open, defaultPeriod, onClose, onGenerated })
       open={open}
       onClose={onClose}
       maxWidth="max-w-2xl"
-      title="Exportar Pacote Contábil"
+      title="Exportar Relatório"
       subtitle="O arquivo será gerado em segundo plano para você continuar usando o portal normalmente."
     >
       <form onSubmit={handleSubmit} className="px-6 py-5 flex flex-col gap-gutter-md">
@@ -76,13 +101,16 @@ export function ExportReportModal({ open, defaultPeriod, onClose, onGenerated })
         ) : null}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-          <label className="flex flex-col gap-gutter-xs">
+          <label className="flex flex-col gap-gutter-xs sm:col-span-2">
             <span className="font-label text-label-md text-light-on-surface">Nome do relatório</span>
             <input
               type="text"
               required
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setTitleTouched(true);
+              }}
               className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
             />
           </label>
@@ -91,7 +119,7 @@ export function ExportReportModal({ open, defaultPeriod, onClose, onGenerated })
             <span className="font-label text-label-md text-light-on-surface">Período</span>
             <select
               value={period}
-              onChange={(e) => setPeriod(e.target.value)}
+              onChange={(e) => handlePeriodChange(e.target.value)}
               className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
             >
               <optgroup label="Período rápido">
@@ -109,6 +137,19 @@ export function ExportReportModal({ open, defaultPeriod, onClose, onGenerated })
                 ))}
               </optgroup>
               <option value="">Todo o período</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface">Status</span>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
+            >
+              <option value="ALL">Todos os status</option>
+              <option value="PAID">Pagas</option>
+              <option value="PENDING">Pendentes</option>
             </select>
           </label>
         </div>
@@ -175,7 +216,7 @@ export function ExportReportModal({ open, defaultPeriod, onClose, onGenerated })
             Cancelar
           </Button>
           <Button variant="primary" type="submit" disabled={loading || !hasContentSelected}>
-            {loading ? "Solicitando..." : "Gerar em segundo plano"}
+            {loading ? "Gerando..." : "Gerar Relatório"}
           </Button>
         </footer>
       </form>

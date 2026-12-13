@@ -32,6 +32,8 @@ function createDefaultFields(
     series: "1",
     issuerDocument: "",
     issuerName: "",
+    recipientDocument: "",
+    recipientName: "",
     accessKey: "",
     totalAmount: "",
     receivablePercentage,
@@ -176,6 +178,20 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
             onChange={(e) => onChange({ issuerDocument: e.target.value })}
             placeholder="00.000.000/0001-00"
             className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md font-mono disabled:opacity-60"
+          />
+        </label>
+
+        <label className="flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-md text-light-on-surface">
+            Nome / Razão Social (Destinatário)
+          </span>
+          <input
+            type="text"
+            disabled={disabled}
+            value={fields.recipientName}
+            onChange={(e) => onChange({ recipientName: e.target.value })}
+            placeholder="Nome / Razão social do destinatário"
+            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
           />
         </label>
 
@@ -355,6 +371,8 @@ export function UploadInvoiceModal({
                 series: preview.series || it.fields.series,
                 issuerDocument: preview.issuer_document || it.fields.issuerDocument,
                 issuerName: preview.issuer_name || it.fields.issuerName,
+                recipientDocument: preview.recipient_document || it.fields.recipientDocument,
+                recipientName: preview.recipient_name || it.fields.recipientName,
                 accessKey: preview.access_key || it.fields.accessKey,
                 totalAmount:
                   preview.total_amount !== null && preview.total_amount !== undefined
@@ -616,6 +634,10 @@ export function UploadInvoiceModal({
         formData.append("series", f.series.trim() || "1");
         formData.append("issuer_document", f.issuerDocument.replace(/\D/g, ""));
         if (f.issuerName.trim()) formData.append("issuer_name", f.issuerName.trim());
+        if (f.recipientDocument.replace(/\D/g, "")) {
+          formData.append("recipient_document", f.recipientDocument.replace(/\D/g, ""));
+        }
+        if (f.recipientName.trim()) formData.append("recipient_name", f.recipientName.trim());
         if (f.accessKey.replace(/\D/g, "")) {
           formData.append("access_key", f.accessKey.replace(/\D/g, ""));
         }
@@ -666,6 +688,7 @@ export function UploadInvoiceModal({
         const parsedPct = parsePercentageInput(f.receivablePercentage);
         const digitsKey = f.accessKey.replace(/\D/g, "");
         const digitsDoc = f.issuerDocument.replace(/\D/g, "");
+        const digitsRecDoc = f.recipientDocument.replace(/\D/g, "");
         return {
           operation_type: f.operationType,
           fiscal_model: f.fiscalModel,
@@ -673,6 +696,8 @@ export function UploadInvoiceModal({
           series: f.series.trim() || "1",
           issuer_document: digitsDoc || null,
           issuer_name: f.issuerName.trim() || null,
+          recipient_document: digitsRecDoc || null,
+          recipient_name: f.recipientName.trim() || null,
           access_key: digitsKey || null,
           operation_nature: f.operationNature.trim() || null,
           total_amount: normalizedAmount || null,

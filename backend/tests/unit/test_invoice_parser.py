@@ -95,3 +95,24 @@ def test_parse_pdf_danfe_extracts_key_cnpj_and_amount() -> None:
     assert parsed.total_amount == Decimal("3480.00")
     assert parsed.recipient.document_number == "09876543000121"
     assert parsed.total_amount == Decimal("3480.00")
+
+
+def test_parse_pdf_danfe_extracts_cpf_and_foreign_recipient() -> None:
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    c.drawString(40, 800, "RECEBEMOS DE EBEN DECOR LTDA OS PRODUTOS CONSTANTES DA NOTA FISCAL INDICADA AO LADO")
+    c.drawString(40, 780, "CHAVE DE ACESSO: 3526 1146 1094 4100 0127 5500 1000 0061 1117 9215 5298")
+    c.drawString(40, 760, "CNPJ 46.109.441/0001-27")
+    c.drawString(40, 740, "DESTINATARIO / REMETENTE")
+    c.drawString(40, 725, "NOME / RAZAO SOCIAL")
+    c.drawString(40, 710, "CRISTHIAN PEDRO YOVHIO ORTIZ")
+    c.drawString(40, 695, "CNPJ / CPF")
+    c.drawString(40, 680, "123.456.789-01")
+    c.drawString(40, 660, "VALOR TOTAL DA NOTA: R$ 44.130,58")
+    c.save()
+
+    parsed = parse_pdf_invoice(buf.getvalue())
+    assert parsed.issuer.legal_name == "EBEN DECOR LTDA"
+    assert parsed.issuer.document_number == "46109441000127"
+    assert parsed.recipient.legal_name == "CRISTHIAN PEDRO YOVHIO ORTIZ"
+    assert parsed.recipient.document_number == "12345678901"

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.fiscal_parties.models import FiscalParty
+from app.modules.fiscal_parties.repository import client_group_key
 from app.modules.invoices.models import Invoice, InvoiceFile, InvoiceStatusHistory
 from app.modules.users.models import User
 
@@ -142,11 +143,8 @@ class InvoiceRepository:
             .join(
                 Invoice,
                 or_(
-                    (Invoice.operation_type == "INBOUND") & (Invoice.issuer_id == FiscalParty.id),
-                    (Invoice.operation_type == "OUTBOUND") & (Invoice.recipient_id == FiscalParty.id),
-                    (Invoice.operation_type == "OUTBOUND")
-                    & (Invoice.recipient_id.is_(None))
-                    & (Invoice.issuer_id == FiscalParty.id),
+                    Invoice.recipient_id == FiscalParty.id,
+                    (Invoice.recipient_id.is_(None)) & (Invoice.issuer_id == FiscalParty.id),
                 ),
             )
             .where(
@@ -159,6 +157,32 @@ class InvoiceRepository:
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
+    async def get_grouped_client_parties_for_unit(
+        self, unit_id: UUID, party_id: UUID
+    ) -> tuple[FiscalParty | None, list[UUID]]:
+        """Return the validated party and all active-invoice party IDs in the unit sharing its normalized name."""
+        target = await self.get_client_party_for_unit(unit_id=unit_id, party_id=party_id)
+        if not target:
+            return None, []
+
+        target_key = client_group_key(target.legal_name)
+        stmt = (
+            select(Invoice)
+            .where(
+                Invoice.deleted_at.is_(None),
+                Invoice.unit_id == unit_id,
+                Invoice.status != "CANCELLED",
+            )
+            .options(selectinload(Invoice.issuer), selectinload(Invoice.recipient))
+        )
+        invoices = list((await self.session.execute(stmt)).scalars().all())
+        matched_ids: set[UUID] = {target.id}
+        for inv in invoices:
+            party = inv.recipient or inv.issuer
+            if party and client_group_key(party.legal_name) == target_key:
+                matched_ids.add(party.id)
+        return target, list(matched_ids)
+
     async def list_for_export(
         self,
         unit_id: UUID,
@@ -167,6 +191,7 @@ class InvoiceRepository:
         operation_type: str | None = None,
         status: str | None = None,
         party_id: UUID | None = None,
+        party_ids: list[UUID] | None = None,
         exclude_cancelled: bool = False,
         created_from: datetime | None = None,
         created_to_excl: datetime | None = None,
@@ -189,14 +214,12 @@ class InvoiceRepository:
             filters.append(Invoice.status == status)
         if exclude_cancelled:
             filters.append(Invoice.status != "CANCELLED")
-        if party_id is not None:
+        resolved_party_ids = list(party_ids) if party_ids else ([party_id] if party_id is not None else [])
+        if resolved_party_ids:
             filters.append(
                 or_(
-                    (Invoice.operation_type == "INBOUND") & (Invoice.issuer_id == party_id),
-                    (Invoice.operation_type == "OUTBOUND") & (Invoice.recipient_id == party_id),
-                    (Invoice.operation_type == "OUTBOUND")
-                    & (Invoice.recipient_id.is_(None))
-                    & (Invoice.issuer_id == party_id),
+                    Invoice.recipient_id.in_(resolved_party_ids),
+                    (Invoice.recipient_id.is_(None)) & (Invoice.issuer_id.in_(resolved_party_ids)),
                 )
             )
 

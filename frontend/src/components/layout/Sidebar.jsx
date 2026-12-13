@@ -16,8 +16,7 @@ export function Sidebar({
   const canManageUsers = hasPermission("users:manage");
 
   const navItems = [
-    { to: "/dashboard", icon: "dashboard", label: "Dashboard", visible: true },
-    { to: "/notas-fiscais", icon: "description", label: "Notas Fiscais", visible: true },
+    { to: "/home", icon: "home", label: "Home", visible: true },
     { to: "/clientes", icon: "business", label: "Clientes", visible: true },
     { to: "/relatorios", icon: "assessment", label: "Relatórios", visible: true },
     {
@@ -89,9 +88,9 @@ export function Sidebar({
           >
             <div className={collapsed ? "" : "flex-1 flex justify-center"}>
               <Link
-                to="/dashboard"
-                aria-label="Ir para o Dashboard"
-                title="Ir para o Dashboard"
+                to="/home"
+                aria-label="Ir para a Home"
+                title="Ir para a Home"
                 className="inline-flex rounded transition-opacity duration-state-change hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
               >
                 <BrandLogo compact={!collapsed} mini={collapsed} />
@@ -164,9 +163,9 @@ export function Sidebar({
             <div>
               <header className="flex items-center justify-between px-5 py-4 border-b border-light-outline-variant/40">
                 <Link
-                  to="/dashboard"
+                  to="/home"
                   onClick={onCloseMobile}
-                  aria-label="Ir para o Dashboard"
+                  aria-label="Ir para a Home"
                   className="font-headline text-title-lg text-light-on-surface rounded transition-colors duration-state-change hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
                 >
                   KMKC Notas

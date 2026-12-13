@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
-import { InvoiceStatusBadge, OperationTypeBadge } from "../../../components/ui/Badge";
+import { useEffect, useMemo, useState } from "react";
+import { InvoiceStatusBadge } from "../../../components/ui/Badge";
+import { SortableTh } from "../../../components/ui/SortableTh";
 import { useAuth } from "../../../store/AuthContext";
 import {
   DEFAULT_RECEIVABLE_PERCENTAGE,
   calculateReceivableAmount,
   formatCurrencyBRL,
   formatDateBR,
-  formatDocument,
   formatPercentageBR,
   formatPercentageInput,
   parsePercentageInput,
@@ -101,33 +101,115 @@ export function InvoicesTable({
 }) {
   const { hasPermission } = useAuth();
   const canEditReceivable = hasPermission("invoices:upload");
+  const [sortBy, setSortBy] = useState("created_at");
+  const [sortDir, setSortDir] = useState("desc");
+
+  const handleSort = (nextKey, nextDir) => {
+    setSortBy(nextKey);
+    setSortDir(nextDir);
+  };
+
+  const sortedInvoices = useMemo(() => {
+    const list = [...invoices];
+    const multiplier = sortDir === "asc" ? 1 : -1;
+
+    list.sort((a, b) => {
+      if (sortBy === "legal_name") {
+        const nameA = (a.recipient || a.issuer)?.legal_name || "";
+        const nameB = (b.recipient || b.issuer)?.legal_name || "";
+        return nameA.localeCompare(nameB, "pt-BR", { sensitivity: "base" }) * multiplier;
+      }
+      if (sortBy === "issue_date") {
+        const tA = a.issue_date ? new Date(a.issue_date).getTime() : 0;
+        const tB = b.issue_date ? new Date(b.issue_date).getTime() : 0;
+        return (tA - tB) * multiplier;
+      }
+      if (sortBy === "total_amount") {
+        return (Number(a.total_amount || 0) - Number(b.total_amount || 0)) * multiplier;
+      }
+      if (sortBy === "receivable_amount") {
+        const pctA =
+          parsePercentageInput(a.receivable_percentage) ?? DEFAULT_RECEIVABLE_PERCENTAGE;
+        const pctB =
+          parsePercentageInput(b.receivable_percentage) ?? DEFAULT_RECEIVABLE_PERCENTAGE;
+        const valA = calculateReceivableAmount(a.total_amount, pctA);
+        const valB = calculateReceivableAmount(b.total_amount, pctB);
+        return (valA - valB) * multiplier;
+      }
+      if (sortBy === "status") {
+        return String(a.status || "").localeCompare(String(b.status || "")) * multiplier;
+      }
+      const cA = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const cB = b.created_at ? new Date(b.created_at).getTime() : 0;
+      return (cA - cB) * multiplier;
+    });
+
+    return list;
+  }, [invoices, sortBy, sortDir]);
 
   return (
     <div className="w-full overflow-x-auto rounded-md bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-surface-bright shadow-sm">
       <table className="w-full text-left border-collapse">
         <thead className="bg-light-surface-container-low/60 border-b border-light-outline-variant/40">
           <tr>
-            <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md whitespace-nowrap">
-              Nome / Razão social
-            </th>
-            <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md whitespace-nowrap">
-              CNPJ / CPF
-            </th>
-            <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md whitespace-nowrap">
-              Data de emissão
-            </th>
-            <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md text-right whitespace-nowrap">
-              Valor total
-            </th>
-            <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md text-right whitespace-nowrap">
-              Valor a receber
-            </th>
-            <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md whitespace-nowrap">
-              Tipo de operação
-            </th>
-            <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md whitespace-nowrap">
-              Status
-            </th>
+            <SortableTh
+              label="Nome / Razão social"
+              sortKey="legal_name"
+              activeSortBy={sortBy}
+              activeSortDir={sortDir}
+              onSort={handleSort}
+              defaultDir="asc"
+            />
+            <SortableTh
+              label="Data de emissão"
+              sortKey="issue_date"
+              activeSortBy={sortBy}
+              activeSortDir={sortDir}
+              onSort={handleSort}
+              defaultDir="desc"
+              invertIcon
+              descLabel="mais recente"
+              ascLabel="menos recente"
+            />
+            <SortableTh
+              label="Data de inclusão"
+              sortKey="created_at"
+              activeSortBy={sortBy}
+              activeSortDir={sortDir}
+              onSort={handleSort}
+              defaultDir="desc"
+              invertIcon
+              descLabel="mais recente"
+              ascLabel="menos recente"
+            />
+            <SortableTh
+              label="Valor total"
+              sortKey="total_amount"
+              activeSortBy={sortBy}
+              activeSortDir={sortDir}
+              onSort={handleSort}
+              align="right"
+              defaultDir="desc"
+              invertIcon
+            />
+            <SortableTh
+              label="Valor a receber"
+              sortKey="receivable_amount"
+              activeSortBy={sortBy}
+              activeSortDir={sortDir}
+              onSort={handleSort}
+              align="right"
+              defaultDir="desc"
+              invertIcon
+            />
+            <SortableTh
+              label="Status"
+              sortKey="status"
+              activeSortBy={sortBy}
+              activeSortDir={sortDir}
+              onSort={handleSort}
+              defaultDir="asc"
+            />
             <th scope="col" className="px-4 py-3 text-light-on-surface-variant font-label text-label-md text-center whitespace-nowrap">
               Ações
             </th>
@@ -136,22 +218,19 @@ export function InvoicesTable({
         <tbody className="divide-y divide-light-outline-variant/30">
           {loading ? (
             <tr>
-              <td colSpan={8} className="px-4 py-8 text-center font-body text-body-md text-light-on-surface-variant">
+              <td colSpan={7} className="px-4 py-8 text-center font-body text-body-md text-light-on-surface-variant">
                 Carregando notas fiscais...
               </td>
             </tr>
-          ) : invoices.length === 0 ? (
+          ) : sortedInvoices.length === 0 ? (
             <tr>
-              <td colSpan={8} className="px-4 py-8 text-center font-body text-body-md text-light-on-surface-variant">
+              <td colSpan={7} className="px-4 py-8 text-center font-body text-body-md text-light-on-surface-variant">
                 {emptyMessage}
               </td>
             </tr>
           ) : (
-            invoices.map((inv) => {
-              const party =
-                inv.operation_type === "INBOUND"
-                  ? inv.issuer
-                  : inv.recipient || inv.issuer;
+            sortedInvoices.map((inv) => {
+              const party = inv.recipient || inv.issuer;
               const modelLabel = inv.fiscal_model === "NFE" ? "NF-e" : "NFS-e";
               const hasPdf = inv.files?.some((f) => f.file_type === "PDF");
 
@@ -160,11 +239,11 @@ export function InvoicesTable({
                   <td className="px-4 py-3 font-body text-body-md font-medium text-light-on-surface min-w-[200px]">
                     {party?.legal_name || "—"}
                   </td>
-                  <td className="px-4 py-3 font-mono text-mono-sm text-light-on-surface-variant tabular-nums whitespace-nowrap">
-                    {formatDocument(party?.document_number)}
-                  </td>
                   <td className="px-4 py-3 font-body text-body-md tabular-nums whitespace-nowrap">
                     {formatDateBR(inv.issue_date)}
+                  </td>
+                  <td className="px-4 py-3 font-body text-body-md tabular-nums whitespace-nowrap">
+                    {formatDateBR(inv.created_at)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-mono-sm font-semibold tabular-nums whitespace-nowrap">
                     {formatCurrencyBRL(inv.total_amount)}
@@ -174,9 +253,6 @@ export function InvoicesTable({
                     canEdit={canEditReceivable}
                     onUpdatePercentage={onUpdateReceivablePercentage}
                   />
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <OperationTypeBadge type={inv.operation_type} />
-                  </td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <InvoiceStatusBadge status={inv.status} />
                   </td>

@@ -15,6 +15,7 @@ import {
   formatDocument,
   formatPercentageBR,
   formatPercentageInput,
+  isSyntheticDocument,
   parsePercentageInput,
   triggerBlobDownload,
 } from "../../../utils/formatters";
@@ -44,7 +45,9 @@ function buildEditFormState(inv) {
     issuerName: inv.issuer?.legal_name || "",
     issuerDocument: inv.issuer?.document_number || "",
     recipientName: inv.recipient?.legal_name || "",
-    recipientDocument: inv.recipient?.document_number || "",
+    recipientDocument: isSyntheticDocument(inv.recipient?.document_number)
+      ? ""
+      : inv.recipient?.document_number || "",
     issueDate: toDateInputBRT(inv.issue_date),
     entryExitDate: toDateInputBRT(inv.created_at),
     totalAmount:

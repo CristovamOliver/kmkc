@@ -361,8 +361,8 @@ export function DashboardPage() {
           <Link
             to={
               isSearching
-                ? `/notas-fiscais?search=${encodeURIComponent(search.trim())}`
-                : "/notas-fiscais"
+                ? `/clientes?search=${encodeURIComponent(search.trim())}`
+                : "/clientes"
             }
             className="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-primary hover:underline"
           >

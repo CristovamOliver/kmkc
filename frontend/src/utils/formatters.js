@@ -57,8 +57,14 @@ export function formatDateTimeBR(isoString) {
   });
 }
 
+const SYNTHETIC_FOREIGN_DOC_RE = /^EX[0-9A-F]{12}$/i;
+
+export function isSyntheticDocument(doc) {
+  return Boolean(doc && SYNTHETIC_FOREIGN_DOC_RE.test(String(doc).trim()));
+}
+
 export function formatDocument(doc) {
-  if (!doc) return "—";
+  if (!doc || isSyntheticDocument(doc)) return "—";
   const digits = String(doc).replace(/\D/g, "");
   if (digits.length === 14) {
     return digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
@@ -110,6 +116,12 @@ export const PERIOD_PRESET_OPTIONS = [
 
 export function isPeriodPreset(value) {
   return value === "LAST_7_DAYS" || value === "LAST_14_DAYS";
+}
+
+export function stripAccents(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 }
 
 export function formatPeriodLabel(value) {

@@ -8,15 +8,17 @@ import { useReportJobs } from "../../../store/ReportJobsContext";
 import {
   PERIOD_PRESET_OPTIONS,
   buildCompetenceOptions,
-  formatDocument,
   isPeriodPreset,
+  stripAccents,
 } from "../../../utils/formatters";
 
 export function ExportClientReportModal({
   open,
   defaultPartyId = "",
+  defaultClientName = "",
   defaultPeriod = "",
   defaultOperationType = "",
+  defaultStatus = "ALL",
   onClose,
 }) {
   const { loading, error, setError, run } = useAsyncAction();
@@ -29,7 +31,7 @@ export function ExportClientReportModal({
 
   const [selectedPartyId, setSelectedPartyId] = useState("");
   const [period, setPeriod] = useState("");
-  const [operationType, setOperationType] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [includeXlsx, setIncludeXlsx] = useState(true);
   const [includeSummaryPdf, setIncludeSummaryPdf] = useState(true);
   const [includePdf, setIncludePdf] = useState(true);
@@ -41,7 +43,7 @@ export function ExportClientReportModal({
     setError("");
     setClientsError("");
     setPeriod(defaultPeriod || "");
-    setOperationType(defaultOperationType || "");
+    setStatusFilter(defaultStatus || "ALL");
     setIncludeXlsx(true);
     setIncludeSummaryPdf(true);
     setIncludePdf(true);
@@ -55,6 +57,10 @@ export function ExportClientReportModal({
         setClients(list);
         if (defaultPartyId && list.some((c) => c.party_id === defaultPartyId)) {
           setSelectedPartyId(defaultPartyId);
+        } else if (defaultClientName) {
+          const target = defaultClientName.trim().toLowerCase();
+          const matched = list.find((c) => c.legal_name.trim().toLowerCase() === target);
+          setSelectedPartyId(matched ? matched.party_id : list.length === 1 ? list[0].party_id : "");
         } else if (list.length === 1) {
           setSelectedPartyId(list[0].party_id);
         } else {
@@ -72,7 +78,7 @@ export function ExportClientReportModal({
     return () => {
       active = false;
     };
-  }, [open, defaultPartyId, defaultPeriod, defaultOperationType, setError]);
+  }, [open, defaultPartyId, defaultClientName, defaultPeriod, defaultStatus, setError]);
 
   const selectedClient = useMemo(
     () => clients.find((c) => c.party_id === selectedPartyId) || null,
@@ -86,9 +92,14 @@ export function ExportClientReportModal({
     e.preventDefault();
     if (!selectedPartyId || !hasContentSelected) return;
 
-    const rawTitle = selectedClient
-      ? `Relatório Cliente — ${selectedClient.legal_name}`
-      : "Relatório por Cliente";
+    const cleanClientName = selectedClient
+      ? stripAccents(selectedClient.legal_name)
+          .replace(/[^a-zA-Z0-9_-]+/g, "_")
+          .replace(/^_+|_+$/g, "")
+      : "";
+    const rawTitle = cleanClientName
+      ? `Relatorio_Cliente_${cleanClientName}`
+      : "Relatorio_por_Cliente";
 
     try {
       await run(async () => {
@@ -97,9 +108,9 @@ export function ExportClientReportModal({
           template_type: "CUSTOM_EXPORT",
           competence_month: isPeriodPreset(period) ? null : period || null,
           period_preset: isPeriodPreset(period) ? period : null,
-          status_filter: "ALL",
+          status_filter: statusFilter || "ALL",
           document_filter: "ALL",
-          operation_type: operationType || null,
+          operation_type: defaultOperationType || null,
           party_id: selectedPartyId,
           include_xml: includeXml,
           include_pdf: includePdf,
@@ -147,12 +158,14 @@ export function ExportClientReportModal({
                   ? "Nenhum cliente com notas ativas"
                   : "Selecione um cliente"}
             </option>
-            {clients.map((c) => (
-              <option key={c.party_id} value={c.party_id}>
-                {c.legal_name} — {formatDocument(c.document_number)} ({c.invoice_count}{" "}
-                {c.invoice_count === 1 ? "nota" : "notas"})
-              </option>
-            ))}
+            {clients.map((c) => {
+              const countLabel = `${c.invoice_count} ${c.invoice_count === 1 ? "nota" : "notas"}`;
+              return (
+                <option key={c.party_id} value={c.party_id}>
+                  {c.legal_name} ({countLabel})
+                </option>
+              );
+            })}
           </select>
         </label>
 
@@ -183,17 +196,15 @@ export function ExportClientReportModal({
           </label>
 
           <label className="flex flex-col gap-gutter-xs">
-            <span className="font-label text-label-md text-light-on-surface">
-              Tipo de operação
-            </span>
+            <span className="font-label text-label-md text-light-on-surface">Status</span>
             <select
-              value={operationType}
-              onChange={(e) => setOperationType(e.target.value)}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
             >
-              <option value="">Todos</option>
-              <option value="INBOUND">Entrada</option>
-              <option value="OUTBOUND">Saída</option>
+              <option value="ALL">Todos os status</option>
+              <option value="PAID">Pagas</option>
+              <option value="PENDING">Pendentes</option>
             </select>
           </label>
         </div>
@@ -260,7 +271,7 @@ export function ExportClientReportModal({
             Cancelar
           </Button>
           <Button variant="primary" type="submit" disabled={!canSubmit}>
-            {loading ? "Solicitando..." : "Gerar em segundo plano"}
+            {loading ? "Gerando..." : "Gerar Relatório"}
           </Button>
         </footer>
       </form>

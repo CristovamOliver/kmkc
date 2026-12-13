@@ -10,7 +10,6 @@ from app.modules.invoices.models import Invoice
 from app.modules.invoices.repository import InvoiceRepository, resolve_period_preset_bounds
 from app.modules.notifications.repository import NotificationRepository
 from app.modules.reports.generator import (
-    _format_document,
     build_csv_bytes,
     build_pdf_report_bytes,
     build_xlsx_bytes,
@@ -103,7 +102,6 @@ async def execute_report_job(
         party_id_raw = filters.get("party_id")
         party_id = UUID(str(party_id_raw)) if party_id_raw else None
         party_name = filters.get("party_name")
-        party_document = filters.get("party_document")
         explicit_op_type = filters.get("operation_type")
         fiscal_model, op_type = map_document_filter(doc_filter)
         if explicit_op_type in ("INBOUND", "OUTBOUND"):
@@ -119,6 +117,15 @@ async def execute_report_job(
         elif all_periods:
             period_label = "Todo o período"
 
+        grouped_party_ids: list[UUID] | None = None
+        if party_id is not None:
+            _, grouped_party_ids = await invoice_repo.get_grouped_client_parties_for_unit(
+                unit_id=report.unit_id,
+                party_id=party_id,
+            )
+            if not grouped_party_ids:
+                grouped_party_ids = [party_id]
+
         invoices = await invoice_repo.list_for_export(
             unit_id=report.unit_id,
             competence_month=None if (all_periods or period_preset) else report.competence_month,
@@ -126,6 +133,7 @@ async def execute_report_job(
             operation_type=op_type,
             status=status_val,
             party_id=party_id,
+            party_ids=grouped_party_ids,
             exclude_cancelled=party_id is not None,
             created_from=created_from,
             created_to_excl=created_to_excl,
@@ -133,12 +141,7 @@ async def execute_report_job(
 
         client_subtitle: str | None = None
         if party_name:
-            formatted_doc = _format_document(str(party_document)) if party_document else None
-            client_subtitle = (
-                f"Cliente: {party_name} ({formatted_doc})"
-                if formatted_doc and formatted_doc != "—"
-                else f"Cliente: {party_name}"
-            )
+            client_subtitle = f"Cliente: {party_name}"
 
         # Offload CPU-heavy Excel/PDF/ZIP rendering to a thread pool
         raw_bytes = await asyncio.to_thread(

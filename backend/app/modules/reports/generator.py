@@ -2,6 +2,7 @@ import csv
 import io
 import re
 import textwrap
+import unicodedata
 import zipfile
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
@@ -15,7 +16,7 @@ from openpyxl.drawing.xdr import XDRPositiveSize2D
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils.units import pixels_to_EMU
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Image as RLImage
@@ -41,6 +42,18 @@ DEFAULT_RECEIVABLE_PERCENTAGE = Decimal("5.00")
 BRT = timezone(timedelta(hours=-3))
 
 
+def _sanitize_archive_filename(filename: str) -> str:
+    raw = Path(filename or "documento").name
+    stem = Path(raw).stem
+    suffix = Path(raw).suffix.lower()
+    normalized_stem = "".join(
+        ch for ch in unicodedata.normalize("NFKD", stem) if not unicodedata.combining(ch)
+    )
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", normalized_stem).strip("_")[:80] or "documento"
+    safe_suffix = re.sub(r"[^a-z0-9.]", "", suffix)[:10]
+    return f"{safe_stem}{safe_suffix}"
+
+
 def _format_inclusion_date(dt: datetime | None) -> str:
     if dt is None:
         return "—"
@@ -56,7 +69,7 @@ def _calculate_receivable(amount: Decimal, percentage: Decimal | None = None) ->
 
 
 def _format_document(raw_doc: str | None) -> str:
-    if not raw_doc:
+    if not raw_doc or re.fullmatch(r"EX[0-9A-F]{12}", raw_doc.strip().upper()):
         return "—"
     digits = re.sub(r"\D", "", raw_doc)
     if len(digits) == 14:
@@ -74,6 +87,13 @@ def _format_csv_decimal(value: Decimal) -> str:
     return f"{Decimal(value):.2f}".replace(".", ",")
 
 
+def _format_percentage(percentage: Decimal | None = None) -> str:
+    pct = Decimal(percentage) if percentage is not None else DEFAULT_RECEIVABLE_PERCENTAGE
+    if pct == pct.to_integral_value():
+        return f"{int(pct)}%"
+    return f"{pct.normalize():f}%".replace(".", ",")
+
+
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
@@ -88,7 +108,7 @@ def _sanitize_csv_cell(value: str) -> str:
 
 
 def _resolve_display_party(inv: Invoice) -> tuple[str, str]:
-    party = inv.issuer if inv.operation_type == "INBOUND" else (inv.recipient or inv.issuer)
+    party = inv.recipient or inv.issuer
     name = party.legal_name if party and party.legal_name else "—"
     doc = _format_document(party.document_number if party else None)
     return name, doc
@@ -101,35 +121,39 @@ def build_csv_bytes(invoices: list[Invoice]) -> bytes:
     writer.writerow(
         [
             "Nome / Razão social",
-            "CNPJ / CPF",
             "Data de emissão",
             "Data de inclusão",
             "Valor total (R$)",
-            "Valor a receber (R$)",
-            "Tipo de operação",
+            "Comissão",
+            "Valor pago com comissão (R$)",
+            "Valor pendente (R$)",
             "Status",
         ]
     )
 
     total_sum = Decimal("0.00")
-    receivable_sum = Decimal("0.00")
+    paid_commission_sum = Decimal("0.00")
+    pending_commission_sum = Decimal("0.00")
 
     for inv in invoices:
-        party_name, party_doc = _resolve_display_party(inv)
+        party_name, _ = _resolve_display_party(inv)
         amount = Decimal(inv.total_amount)
-        receivable = _calculate_receivable(amount, inv.receivable_percentage)
+        commission_val = _calculate_receivable(amount, inv.receivable_percentage)
+        paid_val = commission_val if inv.status == "PAID" else Decimal("0.00")
+        pending_val = commission_val if inv.status == "PENDING" else Decimal("0.00")
         total_sum += amount
-        receivable_sum += receivable
+        paid_commission_sum += paid_val
+        pending_commission_sum += pending_val
 
         writer.writerow(
             [
                 _sanitize_csv_cell(party_name),
-                _sanitize_csv_cell(party_doc),
                 inv.issue_date.strftime("%d/%m/%Y"),
                 _format_inclusion_date(inv.created_at),
                 _format_csv_decimal(amount),
-                _format_csv_decimal(receivable),
-                _sanitize_csv_cell(OP_LABELS.get(inv.operation_type, inv.operation_type)),
+                _format_percentage(inv.receivable_percentage),
+                _format_csv_decimal(paid_val),
+                _format_csv_decimal(pending_val),
                 _sanitize_csv_cell(STATUS_LABELS.get(inv.status, inv.status)),
             ]
         )
@@ -139,10 +163,10 @@ def build_csv_bytes(invoices: list[Invoice]) -> bytes:
             "",
             "",
             "",
-            "",
             f"Total: {_format_csv_decimal(total_sum)}",
-            f"Total: {_format_csv_decimal(receivable_sum)}",
             "",
+            f"Total: {_format_csv_decimal(paid_commission_sum)}",
+            f"Total: {_format_csv_decimal(pending_commission_sum)}",
             "",
         ]
     )
@@ -164,14 +188,14 @@ def build_xlsx_bytes(
     ws.views.sheetView[0].showGridLines = False
 
     col_widths = [
-        ("A", 46),
-        ("B", 20),
-        ("C", 16),
-        ("D", 16),
-        ("E", 23),
-        ("F", 24),
-        ("G", 16),
-        ("H", 14),
+        ("A", 42),
+        ("B", 15),
+        ("C", 15),
+        ("D", 22),
+        ("E", 12),
+        ("F", 26),
+        ("G", 22),
+        ("H", 13),
     ]
     for col_letter, width in col_widths:
         ws.column_dimensions[col_letter].width = width
@@ -252,12 +276,12 @@ def build_xlsx_bytes(
 
     headers = [
         "Nome / Razão social",
-        "CNPJ / CPF",
         "Data de emissão",
         "Data de inclusão",
         "Valor total (R$)",
-        "Valor a receber (R$)",
-        "Tipo de operação",
+        "Comissão",
+        "Valor pago com comissão (R$)",
+        "Valor pendente (R$)",
         "Status",
     ]
 
@@ -270,41 +294,45 @@ def build_xlsx_bytes(
     total_currency_fmt = '"Total: R$" #,##0.00;-"Total: R$" #,##0.00'
 
     header_row = 8
-    ws.row_dimensions[header_row].height = 24
+    ws.row_dimensions[header_row].height = 26
     for col_idx, label in enumerate(headers, start=1):
         cell = ws.cell(row=header_row, column=col_idx, value=label)
         cell.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
         cell.fill = header_fill
         cell.border = cell_border
         if col_idx == 1:
-            cell.alignment = Alignment(horizontal="left", vertical="center")
-        elif col_idx in (5, 6):
-            cell.alignment = Alignment(horizontal="right", vertical="center")
+            cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        elif col_idx in (4, 6, 7):
+            cell.alignment = Alignment(horizontal="right", vertical="center", wrap_text=True)
         else:
-            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
     first_data_row = header_row + 1
     total_sum = Decimal("0.00")
-    receivable_sum = Decimal("0.00")
+    paid_commission_sum = Decimal("0.00")
+    pending_commission_sum = Decimal("0.00")
 
     for offset, inv in enumerate(invoices):
         row_num = first_data_row + offset
-        party_name, party_doc = _resolve_display_party(inv)
-        wrapped_lines = max(1, len(textwrap.wrap(party_name, width=38)))
+        party_name, _ = _resolve_display_party(inv)
+        wrapped_lines = max(1, len(textwrap.wrap(party_name, width=36)))
         ws.row_dimensions[row_num].height = max(22, wrapped_lines * 16 + 8)
         amount = Decimal(inv.total_amount)
-        receivable = _calculate_receivable(amount, inv.receivable_percentage)
+        commission_val = _calculate_receivable(amount, inv.receivable_percentage)
+        paid_val = commission_val if inv.status == "PAID" else Decimal("0.00")
+        pending_val = commission_val if inv.status == "PENDING" else Decimal("0.00")
         total_sum += amount
-        receivable_sum += receivable
+        paid_commission_sum += paid_val
+        pending_commission_sum += pending_val
 
         values = [
             _sanitize_csv_cell(party_name),
-            _sanitize_csv_cell(party_doc),
             inv.issue_date.strftime("%d/%m/%Y"),
             _format_inclusion_date(inv.created_at),
             float(amount),
-            float(receivable),
-            _sanitize_csv_cell(OP_LABELS.get(inv.operation_type, inv.operation_type)),
+            _format_percentage(inv.receivable_percentage),
+            float(paid_val),
+            float(pending_val),
             _sanitize_csv_cell(STATUS_LABELS.get(inv.status, inv.status)),
         ]
         is_zebra = offset % 2 == 1
@@ -316,7 +344,7 @@ def build_xlsx_bytes(
                 cell.fill = zebra_fill
             if col_idx == 1:
                 cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-            elif col_idx in (5, 6):
+            elif col_idx in (4, 6, 7):
                 cell.alignment = Alignment(horizontal="right", vertical="center")
                 cell.number_format = currency_fmt
             else:
@@ -325,18 +353,21 @@ def build_xlsx_bytes(
     total_row = first_data_row + len(invoices)
     ws.row_dimensions[total_row].height = 24
     last_data_row = total_row - 1
-    total_formula = f"=SUM(E{first_data_row}:E{last_data_row})" if invoices else float(total_sum)
-    receivable_formula = (
-        f"=SUM(F{first_data_row}:F{last_data_row})" if invoices else float(receivable_sum)
+    total_formula = f"=SUM(D{first_data_row}:D{last_data_row})" if invoices else float(total_sum)
+    paid_formula = (
+        f"=SUM(F{first_data_row}:F{last_data_row})" if invoices else float(paid_commission_sum)
+    )
+    pending_formula = (
+        f"=SUM(G{first_data_row}:G{last_data_row})" if invoices else float(pending_commission_sum)
     )
 
-    total_values = ["", "", "", "", total_formula, receivable_formula, "", ""]
+    total_values = ["", "", "", total_formula, "", paid_formula, pending_formula, ""]
     for col_idx, val in enumerate(total_values, start=1):
         cell = ws.cell(row=total_row, column=col_idx, value=val)
         cell.font = Font(name="Calibri", size=10, bold=True, color="022448")
         cell.fill = total_fill
         cell.border = cell_border
-        if col_idx in (5, 6):
+        if col_idx in (4, 6, 7):
             cell.alignment = Alignment(horizontal="right", vertical="center")
             cell.number_format = total_currency_fmt
         else:
@@ -405,7 +436,8 @@ def build_zip_bytes(
                 except Exception:
                     continue
                 folder = file_entity.file_type.lower()
-                safe_name = f"{folder}/{inv.fiscal_model}_{inv.invoice_number}_{inv.series}_{file_entity.original_filename}"
+                clean_orig = _sanitize_archive_filename(file_entity.original_filename)
+                safe_name = f"{folder}/{inv.fiscal_model}_{inv.invoice_number}_{inv.series}_{clean_orig}"
                 zf.writestr(safe_name, raw)
     return buf.getvalue()
 
@@ -485,37 +517,61 @@ def build_pdf_report_bytes(
         ]
     )
 
+    header_style_left = ParagraphStyle(
+        "TableHeaderLeft",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=8.5,
+        leading=10.5,
+        textColor=colors.white,
+        alignment=TA_LEFT,
+    )
+    header_style_center = ParagraphStyle(
+        "TableHeaderCenter",
+        parent=header_style_left,
+        alignment=TA_CENTER,
+    )
+    header_style_right = ParagraphStyle(
+        "TableHeaderRight",
+        parent=header_style_left,
+        alignment=TA_RIGHT,
+    )
+
     rows: list[list[object]] = [
         [
-            "Nome / Razão social",
-            "CNPJ / CPF",
-            "Data de emissão",
-            "Data de inclusão",
-            "Valor total",
-            "Valor a receber",
-            "Tipo de operação",
-            "Status",
+            Paragraph("Nome / Razão social", header_style_left),
+            Paragraph("Data de emissão", header_style_center),
+            Paragraph("Data de inclusão", header_style_center),
+            Paragraph("Valor total", header_style_right),
+            Paragraph("Comissão", header_style_center),
+            Paragraph("Valor pago com comissão", header_style_right),
+            Paragraph("Valor pendente", header_style_right),
+            Paragraph("Status", header_style_center),
         ]
     ]
     total_sum = Decimal("0.00")
-    receivable_sum = Decimal("0.00")
+    paid_commission_sum = Decimal("0.00")
+    pending_commission_sum = Decimal("0.00")
 
     for inv in invoices:
-        party_name, party_doc = _resolve_display_party(inv)
+        party_name, _ = _resolve_display_party(inv)
         amount = Decimal(inv.total_amount)
-        receivable = _calculate_receivable(amount, inv.receivable_percentage)
+        commission_val = _calculate_receivable(amount, inv.receivable_percentage)
+        paid_val = commission_val if inv.status == "PAID" else Decimal("0.00")
+        pending_val = commission_val if inv.status == "PENDING" else Decimal("0.00")
         total_sum += amount
-        receivable_sum += receivable
+        paid_commission_sum += paid_val
+        pending_commission_sum += pending_val
 
         rows.append(
             [
                 Paragraph(escape(party_name), cell_style),
-                party_doc,
                 inv.issue_date.strftime("%d/%m/%Y"),
                 _format_inclusion_date(inv.created_at),
                 _format_brl(amount),
-                _format_brl(receivable),
-                OP_LABELS.get(inv.operation_type, inv.operation_type),
+                _format_percentage(inv.receivable_percentage),
+                _format_brl(paid_val),
+                _format_brl(pending_val),
                 STATUS_LABELS.get(inv.status, inv.status),
             ]
         )
@@ -525,15 +581,15 @@ def build_pdf_report_bytes(
             "",
             "",
             "",
-            "",
             f"Total: {_format_brl(total_sum)}",
-            f"Total: {_format_brl(receivable_sum)}",
             "",
+            f"Total: {_format_brl(paid_commission_sum)}",
+            f"Total: {_format_brl(pending_commission_sum)}",
             "",
         ]
     )
 
-    col_widths = [188, 98, 68, 68, 110, 114, 73, 66]
+    col_widths = [196, 68, 68, 106, 56, 125, 106, 60]
     table = Table(rows, colWidths=col_widths, repeatRows=1)
     table.setStyle(
         TableStyle(
@@ -545,15 +601,17 @@ def build_pdf_report_bytes(
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#C4C6CF")),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#EFF4FF")]),
                 ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#DCE9FF")),
                 ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-                ("ALIGN", (1, 0), (3, -2), "CENTER"),
-                ("ALIGN", (4, 0), (5, -1), "RIGHT"),
-                ("ALIGN", (6, 0), (7, -1), "CENTER"),
+                ("ALIGN", (1, 0), (2, -2), "CENTER"),
+                ("ALIGN", (3, 0), (3, -1), "RIGHT"),
+                ("ALIGN", (4, 0), (4, -1), "CENTER"),
+                ("ALIGN", (5, 0), (6, -1), "RIGHT"),
+                ("ALIGN", (7, 0), (7, -1), "CENTER"),
             ]
         )
     )
