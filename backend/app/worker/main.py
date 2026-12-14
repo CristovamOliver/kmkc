@@ -10,21 +10,19 @@ import asyncpg
 from app.core.config import get_settings
 from app.core.database import AsyncSessionFactory, engine
 from app.core.logging import configure_logging
-from app.modules.auth.models import RefreshToken  # noqa: F401
 from app.modules.fiscal_parties.models import FiscalParty  # noqa: F401
 from app.modules.invoices.models import Invoice, InvoiceFile, InvoiceStatusHistory  # noqa: F401
 from app.modules.notifications.models import Notification  # noqa: F401
 from app.modules.reports.models import FiscalReport  # noqa: F401
 from app.modules.reports.repository import REPORT_QUEUE_CHANNEL, ReportRepository
 from app.modules.users.models import (  # noqa: F401
-    CompanyUnit,
-    Department,
     Permission,
     Role,
     RolePermission,
     User,
     UserPermission,
 )
+from app.shared.storage import LocalFileStorage
 from app.worker.report_processor import MAX_REPORT_ATTEMPTS, execute_report_job
 
 logger = logging.getLogger("kmkc.worker.main")
@@ -32,7 +30,9 @@ logger = logging.getLogger("kmkc.worker.main")
 POLL_INTERVAL_SECONDS = float(os.environ.get("WORKER_POLL_INTERVAL_SECONDS", "2.0"))
 WORKER_CONCURRENCY = max(1, int(os.environ.get("WORKER_CONCURRENCY", "2")))
 STALE_JOB_MINUTES = max(1, int(os.environ.get("WORKER_STALE_JOB_MINUTES", "10")))
+REPORT_RETENTION_DAYS = max(1, int(os.environ.get("WORKER_REPORT_RETENTION_DAYS", "30")))
 STALE_SWEEP_INTERVAL_SECONDS = 60.0
+CLEANUP_INTERVAL_SECONDS = 3600.0
 
 
 class ReportWorkerRunner:
@@ -44,6 +44,7 @@ class ReportWorkerRunner:
         self.active_tasks: set[asyncio.Task[None]] = set()
         self.semaphore = asyncio.Semaphore(WORKER_CONCURRENCY)
         self.listen_conn: asyncpg.Connection | None = None
+        self.storage = LocalFileStorage()
 
     def request_shutdown(self) -> None:
         logger.info("Shutdown signal received; draining active report jobs...")
@@ -98,7 +99,7 @@ class ReportWorkerRunner:
     async def _run_job(self, report_id: UUID) -> None:
         try:
             async with AsyncSessionFactory() as session:
-                await execute_report_job(session, report_id)
+                await execute_report_job(session, report_id, storage=self.storage)
         finally:
             self.semaphore.release()
             self.wakeup_event.set()
@@ -122,18 +123,36 @@ class ReportWorkerRunner:
         except Exception as exc:
             logger.warning("Stale job sweep failed: %s", exc)
 
+    async def _cleanup_expired_reports(self) -> None:
+        cutoff = datetime.now(UTC) - timedelta(days=REPORT_RETENTION_DAYS)
+        try:
+            async with AsyncSessionFactory() as session:
+                storage_paths = await ReportRepository(session).cleanup_old_reports(cutoff=cutoff)
+                if storage_paths:
+                    await session.commit()
+                    for path in storage_paths:
+                        self.storage.delete_if_exists(path)
+                    logger.info(
+                        "Cleaned up %d expired report files older than %d days.",
+                        len(storage_paths),
+                        REPORT_RETENTION_DAYS,
+                    )
+        except Exception as exc:
+            logger.warning("Expired report cleanup failed: %s", exc)
+
     async def run_forever(self) -> None:
         logger.info(
             "Starting KMKC report worker (concurrency=%d, poll_interval=%.1fs).",
             WORKER_CONCURRENCY,
             POLL_INTERVAL_SECONDS,
         )
-        last_sweep = 0.0
         loop = asyncio.get_running_loop()
 
         try:
             await self._sweep_stale_jobs()
+            await self._cleanup_expired_reports()
             last_sweep = loop.time()
+            last_cleanup = last_sweep
 
             while not self.shutdown_event.is_set():
                 await self._ensure_listener()
@@ -142,11 +161,12 @@ class ReportWorkerRunner:
                 if now_mono - last_sweep >= STALE_SWEEP_INTERVAL_SECONDS:
                     await self._sweep_stale_jobs()
                     last_sweep = now_mono
+                if now_mono - last_cleanup >= CLEANUP_INTERVAL_SECONDS:
+                    await self._cleanup_expired_reports()
+                    last_cleanup = now_mono
 
-                # Clear wakeup before claiming so any NOTIFY arriving during claim is preserved
                 self.wakeup_event.clear()
 
-                # Claim as many pending jobs as available concurrency slots allow
                 while not self.shutdown_event.is_set() and not self.semaphore.locked():
                     await self.semaphore.acquire()
                     try:

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { extractErrorMessage } from "../services/apiClient";
 import { reportsService } from "../services/reportsService";
-import { stripAccents, triggerBlobDownload } from "../utils/formatters";
+import { sanitizeFilenameSlug, triggerBlobDownload } from "../utils/formatters";
 import { useAuth } from "./AuthContext";
 
 const ReportJobsContext = createContext(null);
@@ -15,10 +15,7 @@ function storageKeyForUser(userId) {
 
 function buildDownloadFilename(job) {
   const ext = (job.export_format || "zip").toLowerCase();
-  const baseName = stripAccents(job.title || "pacote_contabil")
-    .replace(/[^a-zA-Z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 80) || "pacote_contabil";
+  const baseName = sanitizeFilenameSlug(job.title, "pacote_contabil");
   return `${baseName}.${ext}`;
 }
 
@@ -177,12 +174,11 @@ export function ReportJobsProvider({ children }) {
     () => ({
       jobs,
       downloadingIds,
-      hasActiveJobs,
       enqueueReportJob,
       downloadJob,
       dismissJob,
     }),
-    [jobs, downloadingIds, hasActiveJobs, enqueueReportJob, downloadJob, dismissJob]
+    [jobs, downloadingIds, enqueueReportJob, downloadJob, dismissJob]
   );
 
   return <ReportJobsContext.Provider value={value}>{children}</ReportJobsContext.Provider>;

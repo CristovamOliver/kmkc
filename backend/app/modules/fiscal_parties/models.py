@@ -1,19 +1,15 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import CheckConstraint, DateTime, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
-
-
-def utcnow() -> datetime:
-    """Return timezone-aware UTC timestamp."""
-    return datetime.now(UTC)
+from app.shared.utils import utcnow
 
 
 class FiscalParty(Base):
-    """Normalized issuer or recipient party identified by CNPJ or CPF."""
+    """Normalized issuer or recipient party identified by CNPJ, CPF, or synthetic EXT key."""
 
     __tablename__ = "fiscal_parties"
     __table_args__ = (
@@ -26,7 +22,6 @@ class FiscalParty(Base):
     document_number: Mapped[str] = mapped_column(String(14), nullable=False)
     legal_name: Mapped[str] = mapped_column(String(200), nullable=False)
     trade_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
-    state_registration: Mapped[str | None] = mapped_column(String(30), nullable=True)
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     state: Mapped[str | None] = mapped_column(String(2), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

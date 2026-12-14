@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, computed_field, model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_JWT_SECRET = "change-me-in-production-min-32-chars-secret"
@@ -21,7 +21,6 @@ class Settings(BaseSettings):
     app_name: str = "KMKC Notas API"
     app_version: str = "1.0.0"
     environment: Literal["development", "staging", "production", "test"] = "development"
-    debug: bool = False
     api_prefix: str = "/api/v1"
     log_level: str = "INFO"
 
@@ -44,11 +43,10 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     trust_proxy_headers: bool = False
 
-    # CORS & Frontend URL
+    # CORS
     cors_origins: list[str] = Field(
         default=["http://localhost:5173", "http://localhost:3000", "http://localhost:8080"]
     )
-    frontend_base_url: str = "http://localhost:5173"
 
     # Storage
     storage_base_dir: Path = Path("/app/storage")
@@ -78,12 +76,6 @@ class Settings(BaseSettings):
                     "JWT_SECRET_KEY deve ser configurada com pelo menos 32 caracteres em produção/homologação."
                 )
         return self
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def sync_database_url(self) -> str:
-        """Return a synchronous connection string if needed for tooling."""
-        return self.database_url.replace("+asyncpg", "+psycopg2").replace("+aiosqlite", "")
 
 
 @lru_cache

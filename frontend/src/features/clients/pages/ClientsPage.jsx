@@ -22,6 +22,7 @@ import {
   formatPercentageBR,
   formatPercentageInput,
   parsePercentageInput,
+  stripAccents,
 } from "../../../utils/formatters";
 import { InvoiceDetailModal } from "../../invoices/components/InvoiceDetailModal";
 import { PdfPreviewModal } from "../../invoices/components/PdfPreviewModal";
@@ -60,7 +61,7 @@ function ClientCommissionCell({ item, canEdit, onUpdatePercentage }) {
   const effectivePct = parsedDraft !== null ? parsedDraft : savedPct;
   const commissionAmount = calculateReceivableAmount(item.total_amount, effectivePct);
   const isPaid = item.status === "PAID";
-  const editable = canEdit && item.status !== "CANCELLED" && Boolean(onUpdatePercentage);
+  const editable = canEdit && Boolean(onUpdatePercentage);
 
   const commitChange = async () => {
     const parsed = parsePercentageInput(draft);
@@ -257,7 +258,6 @@ export function ClientsPage() {
       id: item.invoice_id,
       fiscal_model: item.fiscal_model,
       invoice_number: item.invoice_number,
-      operation_type: item.operation_type,
       issuer: { legal_name: item.legal_name },
       recipient: { legal_name: item.legal_name },
     });
@@ -269,10 +269,7 @@ export function ClientsPage() {
     const normalizedMap = new Map();
     data.items.forEach((item) => {
       const displayName = normalizeClientDisplayName(item.legal_name);
-      const key = displayName
-        .normalize("NFKD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toUpperCase();
+      const key = stripAccents(displayName).toUpperCase();
       if (key && !normalizedMap.has(key)) {
         normalizedMap.set(key, { partyId: item.party_id, displayName });
       }

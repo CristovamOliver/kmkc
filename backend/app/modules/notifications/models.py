@@ -1,15 +1,11 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
-
-
-def utcnow() -> datetime:
-    """Return timezone-aware UTC timestamp."""
-    return datetime.now(UTC)
+from app.shared.utils import utcnow
 
 
 class Notification(Base):
@@ -27,6 +23,7 @@ class Notification(Base):
             "created_at",
             postgresql_where=text("is_read = FALSE"),
         ),
+        Index("idx_notifications_user_created", "user_id", "created_at"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)

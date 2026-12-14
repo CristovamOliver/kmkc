@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.rate_limit import reset_rate_limiter
 from app.core.security import hash_password
-from app.modules.users.models import CompanyUnit, Department, Role, User
+from app.modules.users.models import Role, User
 from tests.conftest import login_as
 
 
@@ -108,14 +108,9 @@ async def test_logout_blocks_revoking_another_users_token(
     settings = get_settings()
     admin_tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
 
-    unit = (await db_session.execute(select(CompanyUnit))).scalars().first()
-    dept = (await db_session.execute(select(Department))).scalars().first()
     user_role = (await db_session.execute(select(Role).where(Role.code == "user"))).scalar_one()
-    assert unit is not None and dept is not None
 
     other = User(
-        unit_id=unit.id,
-        department_id=dept.id,
         role_id=user_role.id,
         full_name="Outro Colaborador",
         username="OutroColaborador",
@@ -180,6 +175,7 @@ async def test_password_recovery_endpoints_removed(client: AsyncClient) -> None:
 async def test_user_voluntary_change_password_flow(client: AsyncClient) -> None:
     settings = get_settings()
     tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
+    other_device = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     # Wrong current password -> 422
@@ -204,18 +200,31 @@ async def test_user_voluntary_change_password_flow(client: AsyncClient) -> None:
     )
     assert same_resp.status_code == 422
 
-    # Valid voluntary password change succeeds and keeps current session usable
+    # Valid voluntary password change succeeds, keeps current session usable, and revokes other sessions
     ok_resp = await client.post(
         "/api/v1/auth/change-password",
         headers=headers,
         json={
             "current_password": settings.seed_admin_password,
             "new_password": "AdminNova@2026!",
+            "current_refresh_token": tokens["refresh_token"],
         },
     )
     assert ok_resp.status_code == 200
     assert ok_resp.json()["must_change_password"] is False
     assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 200
+
+    # Current device's refresh token remains valid while other device's token was revoked
+    own_refresh = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert own_refresh.status_code == 200
+    other_refresh = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": other_device["refresh_token"]},
+    )
+    assert other_refresh.status_code == 401
 
     # Old password fails; new password logs in cleanly
     old_login = await client.post(

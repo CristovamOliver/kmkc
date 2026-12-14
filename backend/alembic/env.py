@@ -16,8 +16,6 @@ from app.modules.invoices.models import Invoice, InvoiceFile, InvoiceStatusHisto
 from app.modules.notifications.models import Notification  # noqa: F401
 from app.modules.reports.models import FiscalReport  # noqa: F401
 from app.modules.users.models import (  # noqa: F401
-    CompanyUnit,
-    Department,
     Permission,
     Role,
     RolePermission,

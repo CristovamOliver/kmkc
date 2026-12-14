@@ -29,7 +29,6 @@ export function ReportsPage() {
     try {
       const sumRes = await reportsService.getSummary({
         ...buildPeriodQueryParams(period, { includeAllPeriodsFlag: true }),
-        document_filter: "ALL",
         status: statusFilter,
       });
       setSummary(sumRes);

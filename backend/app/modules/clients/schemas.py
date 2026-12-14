@@ -15,7 +15,6 @@ class ClientInvoiceItemOut(BaseModel):
     document_number: str
     fiscal_model: str
     invoice_number: str
-    operation_type: str
     status: str
     total_amount: Decimal
     receivable_percentage: Decimal

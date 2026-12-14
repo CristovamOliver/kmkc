@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, UniqueConstraint, Uuid, text
@@ -6,11 +6,7 @@ from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
-
-
-def utcnow() -> datetime:
-    """Return timezone-aware UTC timestamp."""
-    return datetime.now(UTC)
+from app.shared.utils import utcnow
 
 
 class RefreshToken(Base):

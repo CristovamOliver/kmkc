@@ -173,6 +173,7 @@ class AuthService:
         user_id: UUID,
         current_password: str,
         new_password: str,
+        current_refresh_token: str | None = None,
     ):
         user = await self.user_repo.get_by_id(user_id)
         if not user or not user.is_active:
@@ -184,6 +185,10 @@ class AuthService:
 
         user.password_hash = hash_password(new_password)
         user.must_change_password = False
+        exclude_hash = hash_token(current_refresh_token) if current_refresh_token else None
+        await self.auth_repo.revoke_all_user_refresh_tokens(
+            user.id, exclude_token_hash=exclude_hash
+        )
         await self.session.commit()
         refreshed = await self.user_repo.get_by_id(user.id)
         assert refreshed is not None

@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -16,60 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
-
-
-def utcnow() -> datetime:
-    """Return timezone-aware UTC timestamp."""
-    return datetime.now(UTC)
-
-
-class CompanyUnit(Base):
-    """Company organizational unit (seeded with KMKC Matriz)."""
-
-    __tablename__ = "company_units"
-    __table_args__ = (
-        UniqueConstraint("code", name="uq_company_units_code"),
-        UniqueConstraint("cnpj", name="uq_company_units_cnpj"),
-    )
-
-    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    code: Mapped[str] = mapped_column(String(30), nullable=False)
-    legal_name: Mapped[str] = mapped_column(String(200), nullable=False)
-    trade_name: Mapped[str] = mapped_column(String(150), nullable=False)
-    cnpj: Mapped[str] = mapped_column(String(14), nullable=False)
-    is_headquarters: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
-    )
-
-    users: Mapped[list["User"]] = relationship(back_populates="unit")
-
-
-class Department(Base):
-    """Corporate department within KMKC."""
-
-    __tablename__ = "departments"
-    __table_args__ = (
-        UniqueConstraint("code", name="uq_departments_code"),
-        UniqueConstraint("name", name="uq_departments_name"),
-    )
-
-    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    code: Mapped[str] = mapped_column(String(30), nullable=False)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
-    )
-
-    users: Mapped[list["User"]] = relationship(back_populates="department")
+from app.shared.utils import utcnow
 
 
 class Role(Base):
@@ -85,7 +32,6 @@ class Role(Base):
     code: Mapped[str] = mapped_column(String(30), nullable=False)
     name: Mapped[str] = mapped_column(String(60), nullable=False)
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -152,16 +98,6 @@ class User(Base):
         ForeignKey("roles.id", ondelete="RESTRICT", onupdate="CASCADE"),
         nullable=False,
     )
-    department_id: Mapped[UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("departments.id", ondelete="SET NULL", onupdate="CASCADE"),
-        nullable=True,
-    )
-    unit_id: Mapped[UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("company_units.id", ondelete="RESTRICT", onupdate="CASCADE"),
-        nullable=False,
-    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -174,8 +110,6 @@ class User(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     role: Mapped["Role"] = relationship(back_populates="users")
-    department: Mapped["Department | None"] = relationship(back_populates="users")
-    unit: Mapped["CompanyUnit"] = relationship(back_populates="users")
     permission_overrides: Mapped[list["UserPermission"]] = relationship(
         back_populates="user",
         foreign_keys="UserPermission.user_id",
@@ -206,9 +140,6 @@ class UserPermission(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
 
     user: Mapped["User"] = relationship(

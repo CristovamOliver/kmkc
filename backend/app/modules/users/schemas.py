@@ -22,17 +22,6 @@ class RoleOut(BaseModel):
     description: str | None = None
 
 
-class DepartmentOut(BaseModel):
-    """Department representation."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    code: str
-    name: str
-    is_active: bool
-
-
 class PermissionOut(BaseModel):
     """Granular permission representation."""
 
@@ -42,19 +31,6 @@ class PermissionOut(BaseModel):
     code: str
     name: str
     description: str | None = None
-
-
-class CompanyUnitOut(BaseModel):
-    """Company unit representation."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    code: str
-    legal_name: str
-    trade_name: str
-    cnpj: str
-    is_headquarters: bool
 
 
 class UserPermissionOverrideIn(BaseModel):
@@ -71,8 +47,6 @@ class UserOut(BaseModel):
     full_name: str
     username: str
     role: RoleOut
-    department: DepartmentOut | None = None
-    unit: CompanyUnitOut
     is_active: bool
     must_change_password: bool = False
     permissions: list[str]
@@ -87,7 +61,6 @@ class UserCreate(BaseModel):
     username: str = Field(min_length=2, max_length=20)
     password: str = Field(min_length=8, max_length=128)
     role_code: str = Field(pattern="^(super_admin|admin|user)$")
-    department_id: UUID | None = None
     permission_overrides: list[UserPermissionOverrideIn] = Field(default_factory=list)
 
     @field_validator("username")
@@ -103,7 +76,6 @@ class UserUpdate(BaseModel):
 
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
     role_code: str | None = Field(default=None, pattern="^(super_admin|admin|user)$")
-    department_id: UUID | None = None
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
     permission_overrides: list[UserPermissionOverrideIn] | None = None
@@ -121,7 +93,5 @@ class UsersMetadataOut(BaseModel):
     """Catalog metadata for user forms."""
 
     roles: list[RoleOut]
-    departments: list[DepartmentOut]
     permissions: list[PermissionOut]
-    units: list[CompanyUnitOut]
     role_default_permissions: dict[str, list[str]]

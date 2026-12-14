@@ -13,8 +13,6 @@ from app.modules.auth.repository import AuthRepository
 from app.modules.users.models import User
 from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import (
-    CompanyUnitOut,
-    DepartmentOut,
     PermissionOut,
     RoleOut,
     UserCreate,
@@ -44,8 +42,6 @@ def to_user_out(user: User) -> UserOut:
         full_name=user.full_name,
         username=user.username,
         role=RoleOut.model_validate(user.role),
-        department=DepartmentOut.model_validate(user.department) if user.department else None,
-        unit=CompanyUnitOut.model_validate(user.unit),
         is_active=user.is_active,
         must_change_password=user.must_change_password,
         permissions=resolve_effective_permissions(user),
@@ -64,7 +60,6 @@ class UserService:
 
     async def list_users(
         self,
-        unit_id: UUID,
         page: int,
         page_size: int,
         search: str | None = None,
@@ -72,7 +67,6 @@ class UserService:
         is_active: bool | None = None,
     ) -> PaginatedResponse[UserOut]:
         users, total = await self.repo.list_paginated(
-            unit_id=unit_id,
             page=page,
             page_size=page_size,
             search=search,
@@ -86,35 +80,25 @@ class UserService:
             page_size=page_size,
         )
 
-    async def get_summary(self, unit_id: UUID) -> UsersSummaryOut:
-        active_users, admins, standard_users = await self.repo.get_summary(unit_id=unit_id)
+    async def get_summary(self) -> UsersSummaryOut:
+        active_users, admins, standard_users = await self.repo.get_summary()
         return UsersSummaryOut(
             active_users=active_users,
             admins=admins,
             standard_users=standard_users,
         )
 
-    async def get_metadata(self, unit_id: UUID) -> UsersMetadataOut:
+    async def get_metadata(self) -> UsersMetadataOut:
         roles = await self.repo.list_roles()
-        departments = await self.repo.list_departments()
         permissions = await self.repo.list_permissions()
-        units = await self.repo.list_units(unit_id=unit_id)
         role_defaults = {
             r.code: sorted(rp.permission.code for rp in r.role_permissions) for r in roles
         }
         return UsersMetadataOut(
             roles=[RoleOut.model_validate(r) for r in roles],
-            departments=[DepartmentOut.model_validate(d) for d in departments],
             permissions=[PermissionOut.model_validate(p) for p in permissions],
-            units=[CompanyUnitOut.model_validate(u) for u in units],
             role_default_permissions=role_defaults,
         )
-
-    async def get_user(self, user_id: UUID, unit_id: UUID) -> UserOut:
-        user = await self.repo.get_by_id(user_id, unit_id=unit_id)
-        if not user or user.role.code == "super_admin":
-            raise NotFoundException("Usuário não encontrado.")
-        return to_user_out(user)
 
     async def create_user(self, payload: UserCreate, actor: User) -> UserOut:
         if payload.role_code == "super_admin":
@@ -141,11 +125,6 @@ class UserService:
         if not role:
             raise ValidationAppException("Perfil de acesso inválido.")
 
-        if payload.department_id is not None:
-            dept = await self.repo.get_department_by_id(payload.department_id)
-            if not dept:
-                raise ValidationAppException("Departamento informado não encontrado.")
-
         perm_map = await self.repo.get_permissions_by_codes(
             [o.permission_code for o in payload.permission_overrides]
         )
@@ -157,8 +136,6 @@ class UserService:
             username=username_value,
             password_hash=hash_password(payload.password),
             role_id=role.id,
-            department_id=payload.department_id,
-            unit_id=actor.unit_id,
             is_active=True,
             must_change_password=True,
         )
@@ -168,12 +145,12 @@ class UserService:
             await self.repo.replace_permission_overrides(user, overrides, granted_by=actor.id)
 
         await self.session.commit()
-        created = await self.repo.get_by_id(user.id, unit_id=actor.unit_id)
+        created = await self.repo.get_by_id(user.id)
         assert created is not None
         return to_user_out(created)
 
     async def update_user(self, user_id: UUID, payload: UserUpdate, actor: User) -> UserOut:
-        user = await self.repo.get_by_id(user_id, unit_id=actor.unit_id)
+        user = await self.repo.get_by_id(user_id)
         if not user or user.role.code == "super_admin":
             raise NotFoundException("Usuário não encontrado.")
 
@@ -198,12 +175,6 @@ class UserService:
             if user.id == actor.id and role.code != actor.role.code:
                 raise ValidationAppException("Você não pode rebaixar seu próprio perfil de acesso.")
             user.role_id = role.id
-
-        if payload.department_id is not None:
-            dept = await self.repo.get_department_by_id(payload.department_id)
-            if not dept:
-                raise ValidationAppException("Departamento informado não encontrado.")
-            user.department_id = dept.id
 
         should_revoke_sessions = False
         if payload.is_active is not None:
@@ -246,12 +217,12 @@ class UserService:
             revoke_user_access_tokens(user.id)
 
         await self.session.commit()
-        updated = await self.repo.get_by_id(user.id, unit_id=actor.unit_id)
+        updated = await self.repo.get_by_id(user.id)
         assert updated is not None
         return to_user_out(updated)
 
     async def deactivate_user(self, user_id: UUID, actor: User) -> UserOut:
-        user = await self.repo.get_by_id(user_id, unit_id=actor.unit_id)
+        user = await self.repo.get_by_id(user_id)
         if not user or user.role.code == "super_admin":
             raise NotFoundException("Usuário não encontrado.")
         if user.id == actor.id:
@@ -264,6 +235,6 @@ class UserService:
         await self.auth_repo.revoke_all_user_refresh_tokens(user.id)
         revoke_user_access_tokens(user.id)
         await self.session.commit()
-        refreshed = await self.repo.get_by_id(user.id, unit_id=actor.unit_id)
+        refreshed = await self.repo.get_by_id(user.id)
         assert refreshed is not None
         return to_user_out(refreshed)

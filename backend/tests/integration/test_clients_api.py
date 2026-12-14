@@ -4,12 +4,9 @@ from uuid import UUID
 
 from httpx import AsyncClient
 from openpyxl import load_workbook
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.security import hash_password
-from app.modules.users.models import CompanyUnit, Department, Role, User
 from app.worker.report_processor import execute_report_job
 from tests.conftest import login_as
 from tests.unit.test_invoice_parser import SAMPLE_NFE_XML
@@ -36,7 +33,7 @@ def _build_xml(
     )
 
 
-async def test_clients_explicit_invoices_kpis_search_and_unit_isolation(
+async def test_clients_explicit_invoices_kpis_search_and_export(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
     settings = get_settings()
@@ -150,43 +147,6 @@ async def test_clients_explicit_invoices_kpis_search_and_unit_isolation(
     assert sorted_status_resp.status_code == 200
     assert sorted_status_resp.json()["items"][0]["status"] == "PENDING"
 
-    # Cross-unit isolation: user from another unit must see 0 rows
-    other_unit = CompanyUnit(
-        code="FILIAL_MG",
-        legal_name="KMKC Filial MG Ltda",
-        trade_name="Filial MG",
-        cnpj="33444555000166",
-        is_headquarters=False,
-        is_active=True,
-    )
-    db_session.add(other_unit)
-    await db_session.flush()
-
-    user_role = (await db_session.execute(select(Role).where(Role.code == "user"))).scalar_one()
-    dept = (await db_session.execute(select(Department))).scalars().first()
-    assert dept is not None
-
-    other_user = User(
-        unit_id=other_unit.id,
-        department_id=dept.id,
-        role_id=user_role.id,
-        full_name="Gestor MG",
-        username="GestorMG",
-        password_hash=hash_password("Filial@2026!"),
-        is_active=True,
-    )
-    db_session.add(other_user)
-    await db_session.commit()
-
-    other_tokens = await login_as(client, "GestorMG", "Filial@2026!")
-    other_headers = {"Authorization": f"Bearer {other_tokens['access_token']}"}
-    other_resp = await client.get(
-        "/api/v1/clients",
-        headers=other_headers,
-    )
-    assert other_resp.status_code == 200
-    assert other_resp.json()["total"] == 0
-
     # Client options endpoint lists distinct active clients A-Z with invoice counts
     options_resp = await client.get("/api/v1/clients/options", headers=headers)
     assert options_resp.status_code == 200
@@ -198,29 +158,12 @@ async def test_clients_explicit_invoices_kpis_search_and_unit_isolation(
     assert options[1]["invoice_count"] == 1
     alfa_party_id = options[0]["party_id"]
 
-    # Cross-unit user cannot export a client belonging to another unit (IDOR -> 404)
-    idor_export = await client.post(
-        "/api/v1/reports/export",
-        headers=other_headers,
-        json={
-            "title": "Relatório IDOR",
-            "template_type": "CUSTOM_EXPORT",
-            "party_id": alfa_party_id,
-            "include_xlsx": True,
-            "include_summary_pdf": True,
-            "include_pdf": True,
-            "include_xml": True,
-        },
-    )
-    assert idor_export.status_code == 404
-
     # Enqueue per-client report (Excel + Summary PDF + XML/PDF invoices, all periods)
     export_resp = await client.post(
         "/api/v1/reports/export",
         headers=headers,
         json={
-            "title": "Relatório Cliente — Cliente Alfa Ltda",
-            "template_type": "CUSTOM_EXPORT",
+            "title": "Relatorio_Cliente_Cliente_Alfa_Ltda",
             "competence_month": None,
             "party_id": alfa_party_id,
             "include_xlsx": True,
@@ -294,7 +237,7 @@ async def test_foreign_recipient_without_document_is_preserved_not_overwritten(
         "/api/v1/invoices",
         headers=headers,
         files={"file": ("foreign_danfe.pdf", buf.getvalue(), "application/pdf")},
-        data={"initial_status": "PENDING", "operation_type": "INBOUND"},
+        data={"initial_status": "PENDING"},
     )
     assert resp.status_code == 201, resp.text
     created = resp.json()
@@ -358,7 +301,7 @@ async def test_client_grouping_ignores_trailing_numbers_and_id_markers(
             "/api/v1/invoices",
             headers=headers,
             files={"file": (fname, content, "application/pdf")},
-            data={"initial_status": "PAID", "operation_type": "INBOUND"},
+            data={"initial_status": "PAID"},
         )
         assert r.status_code == 201, r.text
 
@@ -383,8 +326,7 @@ async def test_client_grouping_ignores_trailing_numbers_and_id_markers(
         "/api/v1/reports/export",
         headers=headers,
         json={
-            "title": "Relatório Cliente — CRISTHIAN PEDRO YOVHIO ORTIZ",
-            "template_type": "CUSTOM_EXPORT",
+            "title": "Relatorio_Cliente_CRISTHIAN_PEDRO_YOVHIO_ORTIZ",
             "competence_month": None,
             "party_id": cristhian_party_id,
             "include_xlsx": True,

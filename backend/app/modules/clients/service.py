@@ -1,8 +1,7 @@
 import math
 import re
 from datetime import UTC, date, datetime
-from decimal import ROUND_HALF_UP, Decimal
-from uuid import UUID
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,15 +20,7 @@ from app.modules.fiscal_parties.repository import (
 )
 from app.modules.invoices.models import Invoice
 from app.modules.invoices.repository import resolve_period_preset_bounds
-
-DEFAULT_RECEIVABLE_PERCENTAGE = Decimal("5.00")
-
-
-def _calculate_receivable(amount: Decimal, percentage: Decimal | None) -> Decimal:
-    pct = Decimal(percentage) if percentage is not None else DEFAULT_RECEIVABLE_PERCENTAGE
-    return (Decimal(amount) * pct / Decimal("100")).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
+from app.shared.utils import DEFAULT_RECEIVABLE_PERCENTAGE, calculate_receivable
 
 
 class ClientService:
@@ -38,15 +29,11 @@ class ClientService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def list_client_options(self, unit_id: UUID) -> list[ClientOptionOut]:
+    async def list_client_options(self) -> list[ClientOptionOut]:
         """Return distinct active clients grouped by normalized full name (ignoring trailing numbers)."""
         stmt = (
             select(Invoice)
-            .where(
-                Invoice.deleted_at.is_(None),
-                Invoice.unit_id == unit_id,
-                Invoice.status != "CANCELLED",
-            )
+            .where(Invoice.deleted_at.is_(None))
             .options(
                 selectinload(Invoice.issuer),
                 selectinload(Invoice.recipient),
@@ -94,24 +81,16 @@ class ClientService:
 
     async def list_clients(
         self,
-        unit_id: UUID,
         page: int = 1,
         page_size: int = 20,
         search: str | None = None,
-        operation_type: str | None = None,
         status: str | None = None,
         competence_month: date | None = None,
         period_preset: str | None = None,
         sort_by: str = "created_at",
         sort_dir: str = "desc",
     ) -> ClientsListOut:
-        filters = [
-            Invoice.deleted_at.is_(None),
-            Invoice.unit_id == unit_id,
-            Invoice.status != "CANCELLED",
-        ]
-        if operation_type:
-            filters.append(Invoice.operation_type == operation_type)
+        filters = [Invoice.deleted_at.is_(None)]
         if status:
             filters.append(Invoice.status == status)
         if period_preset:
@@ -144,7 +123,7 @@ class ClientService:
                 if inv.receivable_percentage is not None
                 else DEFAULT_RECEIVABLE_PERCENTAGE
             )
-            receivable = _calculate_receivable(amount, pct)
+            receivable = calculate_receivable(amount, pct)
             is_paid = inv.status == "PAID"
             is_pending = inv.status == "PENDING"
 
@@ -157,7 +136,6 @@ class ClientService:
                     document_number=party.document_number,
                     fiscal_model=inv.fiscal_model,
                     invoice_number=inv.invoice_number,
-                    operation_type=inv.operation_type,
                     status=inv.status,
                     total_amount=amount,
                     receivable_percentage=pct,

@@ -8,8 +8,7 @@ import { useAuth } from "../../../store/AuthContext";
 const USERNAME_REGEX = /^[A-Za-z]{2,20}$/;
 const USERNAME_RULE_TEXT =
   "2 a 20 caracteres. Apenas letras de A a Z, sem espaços, números, acentos ou caracteres especiais.";
-const HIDDEN_PERMISSION_CODES = new Set(["invoices:cancel"]);
-const ADMIN_ONLY_PERMISSION_CODES = new Set(["users:manage"]);
+const ADMIN_ONLY_PERMISSION_CODES = new Set(["users:manage", "invoices:delete"]);
 
 export function UserFormModal({ open, editingUser, metadata, onClose, onSaved }) {
   const { user: currentUser } = useAuth();
@@ -24,9 +23,7 @@ export function UserFormModal({ open, editingUser, metadata, onClose, onSaved })
   const [selectedPerms, setSelectedPerms] = useState([]);
 
   const visiblePermissions = (metadata?.permissions || []).filter(
-    (perm) =>
-      !HIDDEN_PERMISSION_CODES.has(perm.code) &&
-      (roleCode === "admin" || !ADMIN_ONLY_PERMISSION_CODES.has(perm.code))
+    (perm) => roleCode === "admin" || !ADMIN_ONLY_PERMISSION_CODES.has(perm.code)
   );
 
   useEffect(() => {
@@ -104,7 +101,6 @@ export function UserFormModal({ open, editingUser, metadata, onClose, onSaved })
             username,
             password,
             role_code: roleCode,
-            department_id: null,
             permission_overrides: overrides,
           });
         }

@@ -71,9 +71,11 @@ export function AuthProvider({ children }) {
   );
 
   const changePassword = useCallback(async ({ currentPassword, newPassword }) => {
+    const { refreshToken } = getStoredTokens();
     const updatedUser = await authService.changePassword({
       currentPassword,
       newPassword,
+      currentRefreshToken: refreshToken || null,
     });
     setUser(updatedUser);
     return updatedUser;
@@ -88,9 +90,8 @@ export function AuthProvider({ children }) {
       logout,
       changePassword,
       hasPermission,
-      refreshUser: loadSession,
     }),
-    [user, loading, login, logout, changePassword, hasPermission, loadSession]
+    [user, loading, login, logout, changePassword, hasPermission]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

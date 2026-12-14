@@ -17,11 +17,15 @@ export const authService = {
     if (!refreshToken) return;
     await apiClient.post("/auth/logout", { refresh_token: refreshToken });
   },
-  async changePassword({ currentPassword, newPassword }) {
-    const { data } = await apiClient.post("/auth/change-password", {
+  async changePassword({ currentPassword, newPassword, currentRefreshToken = null }) {
+    const payload = {
       current_password: currentPassword,
       new_password: newPassword,
-    });
+    };
+    if (currentRefreshToken) {
+      payload.current_refresh_token = currentRefreshToken;
+    }
+    const { data } = await apiClient.post("/auth/change-password", payload);
     return data;
   },
 };

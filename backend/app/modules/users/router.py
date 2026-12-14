@@ -21,20 +21,20 @@ router = APIRouter(prefix="/users", tags=["Usuários"])
 
 @router.get("/metadata", response_model=UsersMetadataOut)
 async def get_users_metadata(
-    current_user: User = Depends(require_permission("users:manage")),
+    _: User = Depends(require_permission("users:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> UsersMetadataOut:
-    """Return available roles, departments, unit, and permissions."""
-    return await UserService(session).get_metadata(unit_id=current_user.unit_id)
+    """Return available roles and permissions."""
+    return await UserService(session).get_metadata()
 
 
 @router.get("/summary", response_model=UsersSummaryOut)
 async def get_users_summary(
-    current_user: User = Depends(require_permission("users:manage")),
+    _: User = Depends(require_permission("users:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> UsersSummaryOut:
     """Return active user KPIs for the user management screen."""
-    return await UserService(session).get_summary(unit_id=current_user.unit_id)
+    return await UserService(session).get_summary()
 
 
 @router.get("", response_model=PaginatedResponse[UserOut])
@@ -44,12 +44,11 @@ async def list_users(
     search: str | None = Query(default=None),
     role_code: str | None = Query(default=None, pattern="^(admin|user)$"),
     is_active: bool | None = Query(default=None),
-    current_user: User = Depends(require_permission("users:manage")),
+    _: User = Depends(require_permission("users:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> PaginatedResponse[UserOut]:
-    """List paginated corporate users within the actor's unit."""
+    """List paginated corporate users."""
     return await UserService(session).list_users(
-        unit_id=current_user.unit_id,
         page=page,
         page_size=page_size,
         search=search,
@@ -64,18 +63,8 @@ async def create_user(
     current_user: User = Depends(require_permission("users:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> UserOut:
-    """Create a new corporate user within the actor's unit."""
+    """Create a new corporate user."""
     return await UserService(session).create_user(payload=payload, actor=current_user)
-
-
-@router.get("/{user_id}", response_model=UserOut)
-async def get_user(
-    user_id: UUID,
-    current_user: User = Depends(require_permission("users:manage")),
-    session: AsyncSession = Depends(get_db_session),
-) -> UserOut:
-    """Get a single user by ID within the actor's unit."""
-    return await UserService(session).get_user(user_id=user_id, unit_id=current_user.unit_id)
 
 
 @router.patch("/{user_id}", response_model=UserOut)

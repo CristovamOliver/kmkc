@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { InvoiceStatusBadge, OperationTypeBadge } from "../../../components/ui/Badge";
+import { InvoiceStatusBadge } from "../../../components/ui/Badge";
 import { Button } from "../../../components/ui/Button";
 import { Modal } from "../../../components/ui/Modal";
 import { useAsyncAction } from "../../../hooks/useAsyncAction";
@@ -16,6 +16,7 @@ import {
   formatPercentageBR,
   formatPercentageInput,
   isSyntheticDocument,
+  normalizeAmount,
   parsePercentageInput,
   triggerBlobDownload,
 } from "../../../utils/formatters";
@@ -27,19 +28,9 @@ function toDateInputBRT(isoString) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(d);
 }
 
-function normalizeAmount(value) {
-  const raw = String(value ?? "").trim();
-  if (!raw) return "";
-  if (raw.includes(",") && raw.includes(".")) {
-    return raw.replace(/\./g, "").replace(",", ".");
-  }
-  return raw.replace(",", ".");
-}
-
 function buildEditFormState(inv) {
   return {
     fiscalModel: inv.fiscal_model || "NFE",
-    operationType: inv.operation_type || "INBOUND",
     invoiceNumber: inv.invoice_number || "",
     series: inv.series || "1",
     issuerName: inv.issuer?.legal_name || "",
@@ -49,7 +40,7 @@ function buildEditFormState(inv) {
       ? ""
       : inv.recipient?.document_number || "",
     issueDate: toDateInputBRT(inv.issue_date),
-    entryExitDate: toDateInputBRT(inv.created_at),
+    inclusionDate: toDateInputBRT(inv.created_at),
     totalAmount:
       inv.total_amount !== null && inv.total_amount !== undefined ? String(inv.total_amount) : "",
     receivablePercentage: formatPercentageInput(
@@ -68,7 +59,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState(null);
-  const [initialDates, setInitialDates] = useState({ issueDate: "", entryExitDate: "" });
+  const [initialDates, setInitialDates] = useState({ issueDate: "", inclusionDate: "" });
   const [saveSuccess, setSaveSuccess] = useState("");
   const attachInputRef = useRef(null);
 
@@ -99,7 +90,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
     setEditForm(formState);
     setInitialDates({
       issueDate: formState.issueDate,
-      entryExitDate: formState.entryExitDate,
+      inclusionDate: formState.inclusionDate,
     });
     setDeleteMode(false);
     setSaveSuccess("");
@@ -131,7 +122,6 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
 
     const payload = {
       fiscal_model: editForm.fiscalModel,
-      operation_type: editForm.operationType,
       invoice_number: editForm.invoiceNumber.trim(),
       series: editForm.series.trim() || "1",
       issuer_document: editForm.issuerDocument.replace(/\D/g, ""),
@@ -147,8 +137,8 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
     if (editForm.issueDate && editForm.issueDate !== initialDates.issueDate) {
       payload.issue_date = `${editForm.issueDate}T12:00:00-03:00`;
     }
-    if (editForm.entryExitDate && editForm.entryExitDate !== initialDates.entryExitDate) {
-      payload.created_at = `${editForm.entryExitDate}T12:00:00-03:00`;
+    if (editForm.inclusionDate && editForm.inclusionDate !== initialDates.inclusionDate) {
+      payload.created_at = `${editForm.inclusionDate}T12:00:00-03:00`;
     }
 
     try {
@@ -230,8 +220,8 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
 
   const hasXml = invoice?.files?.some((f) => f.file_type === "XML");
   const hasPdf = invoice?.files?.some((f) => f.file_type === "PDF");
-  const canEditData = invoice && invoice.status !== "CANCELLED" && hasPermission("invoices:upload");
-  const canDelete = invoice && hasPermission("invoices:cancel");
+  const canEditData = Boolean(invoice && hasPermission("invoices:upload"));
+  const canDelete = Boolean(invoice && hasPermission("invoices:delete"));
 
   return (
     <Modal
@@ -245,7 +235,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
       }
       subtitle={
         invoice
-          ? `Emissão: ${formatDateBR(invoice.issue_date)} · Entrada/saída: ${formatDateBR(invoice.created_at)}`
+          ? `Emissão: ${formatDateBR(invoice.issue_date)} · Inclusão: ${formatDateBR(invoice.created_at)}`
           : ""
       }
     >
@@ -255,7 +245,6 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <InvoiceStatusBadge status={invoice.status} />
-                <OperationTypeBadge type={invoice.operation_type} />
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-body text-body-sm text-light-on-surface-variant">
@@ -333,21 +322,6 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                   </label>
 
                   <label className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-md text-light-on-surface">Tipo de operação</span>
-                    <select
-                      disabled={loading}
-                      value={editForm.operationType}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, operationType: e.target.value }))
-                      }
-                      className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md"
-                    >
-                      <option value="INBOUND">Entrada</option>
-                      <option value="OUTBOUND">Saída</option>
-                    </select>
-                  </label>
-
-                  <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">Modelo fiscal</span>
                     <select
                       disabled={loading}
@@ -378,15 +352,15 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
 
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">
-                      Data de entrada/saída
+                      Data de inclusão
                     </span>
                     <input
                       type="date"
                       required
                       disabled={loading}
-                      value={editForm.entryExitDate}
+                      value={editForm.inclusionDate}
                       onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, entryExitDate: e.target.value }))
+                        setEditForm((prev) => ({ ...prev, inclusionDate: e.target.value }))
                       }
                       className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md tabular-nums"
                     />
@@ -609,7 +583,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                   </div>
                   <div className="flex flex-col gap-0.5">
                     <span className="font-label text-label-md text-light-on-surface-variant">
-                      Data de entrada/saída
+                      Data de inclusão
                     </span>
                     <span className="font-body text-body-md text-light-on-surface tabular-nums">
                       {formatDateTimeBR(invoice.created_at)}
@@ -641,7 +615,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
               </>
             )}
 
-            {invoice.status !== "CANCELLED" && hasPermission("invoices:update_status") ? (
+            {hasPermission("invoices:update_status") ? (
               <div className="rounded bg-light-surface-container-low/50 border border-light-outline-variant/40 p-4 flex flex-col gap-3">
                 <span className="font-label text-label-md text-light-on-surface">
                   Ações de ciclo de status
@@ -710,11 +684,7 @@ export function InvoiceDetailModal({ invoiceId, onClose, onUpdated }) {
                     >
                       <span>
                         <strong>
-                          {entry.new_status === "PAID"
-                            ? "Pago"
-                            : entry.new_status === "PENDING"
-                              ? "Pendente"
-                              : "Cancelada"}
+                          {entry.new_status === "PAID" ? "Pago" : "Pendente"}
                         </strong>{" "}
                         por {entry.changed_by_name}
                         {entry.reason ? ` — ${entry.reason}` : ""}

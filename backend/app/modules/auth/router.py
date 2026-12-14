@@ -104,4 +104,5 @@ async def change_password(
         user_id=current_user.id,
         current_password=payload.current_password,
         new_password=payload.new_password,
+        current_refresh_token=payload.current_refresh_token,
     )

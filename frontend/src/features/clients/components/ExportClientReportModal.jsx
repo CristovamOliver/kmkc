@@ -9,7 +9,7 @@ import {
   PERIOD_PRESET_OPTIONS,
   buildCompetenceOptions,
   isPeriodPreset,
-  stripAccents,
+  sanitizeFilenameSlug,
 } from "../../../utils/formatters";
 
 export function ExportClientReportModal({
@@ -17,7 +17,6 @@ export function ExportClientReportModal({
   defaultPartyId = "",
   defaultClientName = "",
   defaultPeriod = "",
-  defaultOperationType = "",
   defaultStatus = "ALL",
   onClose,
 }) {
@@ -93,9 +92,7 @@ export function ExportClientReportModal({
     if (!selectedPartyId || !hasContentSelected) return;
 
     const cleanClientName = selectedClient
-      ? stripAccents(selectedClient.legal_name)
-          .replace(/[^a-zA-Z0-9_-]+/g, "_")
-          .replace(/^_+|_+$/g, "")
+      ? sanitizeFilenameSlug(selectedClient.legal_name, "")
       : "";
     const rawTitle = cleanClientName
       ? `Relatorio_Cliente_${cleanClientName}`
@@ -105,16 +102,12 @@ export function ExportClientReportModal({
       await run(async () => {
         await enqueueReportJob({
           title: rawTitle.slice(0, 190),
-          template_type: "CUSTOM_EXPORT",
           competence_month: isPeriodPreset(period) ? null : period || null,
           period_preset: isPeriodPreset(period) ? period : null,
           status_filter: statusFilter || "ALL",
-          document_filter: "ALL",
-          operation_type: defaultOperationType || null,
           party_id: selectedPartyId,
           include_xml: includeXml,
           include_pdf: includePdf,
-          include_csv: false,
           include_xlsx: includeXlsx,
           include_summary_pdf: includeSummaryPdf,
         });

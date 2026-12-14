@@ -61,26 +61,12 @@ def require_permission(permission_code: str) -> Callable[..., User]:
         if current_user.role.code == "super_admin":
             return current_user
 
-        if current_user.role.code == "admin":
-            # Admin always retains users:manage unless explicitly checked; resolve all effective perms
-            effective = set(resolve_effective_permissions(current_user))
-            if permission_code not in effective and permission_code != "users:manage":
-                raise ForbiddenException()
-            return current_user
-
         effective = set(resolve_effective_permissions(current_user))
         if permission_code not in effective:
             raise ForbiddenException()
         return current_user
 
     return _dependency
-
-
-async def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    """Restrict an endpoint exclusively to system administrators."""
-    if current_user.role.code not in ("super_admin", "admin"):
-        raise ForbiddenException("Apenas administradores do sistema podem executar esta ação.")
-    return current_user
 
 
 async def require_super_admin(current_user: User = Depends(get_current_user)) -> User:

@@ -3,7 +3,6 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
 from xml.etree.ElementTree import Element
 
 from defusedxml import ElementTree as SafeET
@@ -17,7 +16,6 @@ class ParsedPartyData:
     document_number: str | None = None
     legal_name: str | None = None
     trade_name: str | None = None
-    state_registration: str | None = None
     city: str | None = None
     state: str | None = None
 
@@ -28,17 +26,14 @@ class ParsedInvoiceData:
 
     extraction_status: str = "FAILED"
     fiscal_model: str | None = None
-    operation_type: str | None = None
     invoice_number: str | None = None
     series: str | None = None
     access_key: str | None = None
-    verification_code: str | None = None
     issue_date: datetime | None = None
     operation_nature: str | None = None
     total_amount: Decimal | None = None
     issuer: ParsedPartyData = field(default_factory=ParsedPartyData)
     recipient: ParsedPartyData = field(default_factory=ParsedPartyData)
-    raw_fields: dict[str, Any] = field(default_factory=dict)
 
 
 def _strip_ns(tag: str) -> str:
@@ -279,7 +274,6 @@ def parse_xml_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
                 document_number=_digits_only(_child_text(emit, "CNPJ", "CPF")) or None,
                 legal_name=_child_text(emit, "xNome"),
                 trade_name=_child_text(emit, "xFant"),
-                state_registration=_child_text(emit, "IE"),
                 city=_child_text(emit, "xMun"),
                 state=_child_text(emit, "UF"),
             )
@@ -293,22 +287,11 @@ def parse_xml_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
 
         result.total_amount = _parse_decimal(_child_text(total, "vNF"))
 
-        tp_nf = _child_text(ide, "tpNF")
-        if own_cnpj and result.issuer.document_number == own_cnpj:
-            result.operation_type = "OUTBOUND"
-        elif own_cnpj and result.recipient.document_number == own_cnpj:
-            result.operation_type = "INBOUND"
-        elif tp_nf == "1":
-            result.operation_type = "OUTBOUND"
-        elif tp_nf == "0":
-            result.operation_type = "INBOUND"
-
     else:
         # Attempt NFS-e extraction (ABRASF / Municipal / Nacional patterns)
         result.fiscal_model = "NFSE"
         result.invoice_number = _find_first_text(root, ("Numero", "nNFSe"))
         result.series = _find_first_text(root, ("Serie",)) or "U"
-        result.verification_code = _find_first_text(root, ("CodigoVerificacao", "cVerif"))
         result.issue_date = _parse_iso_datetime(
             _find_first_text(root, ("DataEmissao", "dhEmi", "dCompet"))
         )
@@ -343,10 +326,6 @@ def parse_xml_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
                 city=_child_text(tomador, "xMun"),
                 state=_child_text(tomador, "Uf", "UF"),
             )
-        if own_cnpj and result.issuer.document_number == own_cnpj:
-            result.operation_type = "OUTBOUND"
-        elif own_cnpj and result.recipient.document_number == own_cnpj:
-            result.operation_type = "INBOUND"
 
     filled = sum(
         bool(v)
@@ -364,19 +343,6 @@ def parse_xml_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
     else:
         result.extraction_status = "FAILED"
 
-    result.raw_fields = {
-        "fiscal_model": result.fiscal_model,
-        "operation_type": result.operation_type,
-        "invoice_number": result.invoice_number,
-        "series": result.series,
-        "access_key": result.access_key,
-        "issuer_document": result.issuer.document_number,
-        "issuer_name": result.issuer.legal_name,
-        "recipient_document": result.recipient.document_number,
-        "recipient_name": result.recipient.legal_name,
-        "operation_nature": result.operation_nature,
-        "total_amount": str(result.total_amount) if result.total_amount is not None else None,
-    }
     return result
 
 
@@ -443,12 +409,6 @@ def parse_pdf_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
     result.recipient.legal_name = _extract_pdf_recipient_name(text_content)
     result.operation_nature = _extract_pdf_operation_nature(text_content)
 
-    if own_cnpj:
-        if result.issuer.document_number == own_cnpj:
-            result.operation_type = "OUTBOUND"
-        elif result.recipient.document_number == own_cnpj:
-            result.operation_type = "INBOUND"
-
     # 5. Total amount
     amount_match = re.search(
         r"(?:VALOR\s+TOTAL\s+(?:DA\s+NOTA|DOS\s+SERVI[ÇC]OS)|TOTAL\s+DA\s+NF-?E)\s*[:\-]?\s*(?:R\$\s*)?([0-9\.\,]+)",
@@ -488,17 +448,4 @@ def parse_pdf_invoice(content: bytes, own_cnpj: str | None = None) -> ParsedInvo
     else:
         result.extraction_status = "FAILED"
 
-    result.raw_fields = {
-        "fiscal_model": result.fiscal_model,
-        "operation_type": result.operation_type,
-        "invoice_number": result.invoice_number,
-        "series": result.series,
-        "access_key": result.access_key,
-        "issuer_document": result.issuer.document_number,
-        "issuer_name": result.issuer.legal_name,
-        "recipient_document": result.recipient.document_number,
-        "recipient_name": result.recipient.legal_name,
-        "operation_nature": result.operation_nature,
-        "total_amount": str(result.total_amount) if result.total_amount is not None else None,
-    }
     return result

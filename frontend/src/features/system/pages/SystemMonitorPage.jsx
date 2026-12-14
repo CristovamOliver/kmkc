@@ -17,16 +17,14 @@ function formatUptime(seconds) {
   return `${m}m`;
 }
 
-function ProgressBar({ percent, tone = "primary" }) {
+function ProgressBar({ percent }) {
   const safe = Math.min(100, Math.max(0, Number(percent || 0)));
   const colorClass =
     safe >= 85
       ? "bg-light-error"
       : safe >= 70
         ? "bg-warning"
-        : tone === "success"
-          ? "bg-success"
-          : "bg-light-primary";
+        : "bg-light-primary";
 
   return (
     <div className="w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden">
@@ -283,7 +281,7 @@ export function SystemMonitorPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="rounded bg-light-surface-container-low/60 p-3">
                   <p className="font-label text-label-sm text-light-on-surface-variant">Ativas</p>
                   <p className="font-headline text-headline-md text-light-on-surface tabular-nums">
@@ -302,19 +300,11 @@ export function SystemMonitorPage() {
                     {invoices.avg_per_day_overall}
                   </p>
                 </div>
-                <div className="rounded bg-light-surface-container-low/60 p-3">
-                  <p className="font-label text-label-sm text-light-on-surface-variant">Canceladas</p>
-                  <p className="font-headline text-headline-md text-light-error tabular-nums">
-                    {invoices.cancelled_invoices}
-                  </p>
-                </div>
               </div>
 
               <div className="flex flex-wrap gap-4 font-body text-body-sm text-light-on-surface-variant">
                 <span>Pagas: <strong className="text-light-on-surface">{invoices.paid_invoices}</strong></span>
                 <span>Pendentes: <strong className="text-light-on-surface">{invoices.pending_invoices}</strong></span>
-                <span>Entradas: <strong className="text-light-on-surface">{invoices.inbound_invoices}</strong></span>
-                <span>Saídas: <strong className="text-light-on-surface">{invoices.outbound_invoices}</strong></span>
               </div>
             </GlassCard>
 
@@ -434,9 +424,9 @@ export function SystemMonitorPage() {
                         </td>
                         <td className="px-4 py-3 text-center">
                           <Button
-                            variant="ghost"
-                            size="sm"
+                            variant="secondary"
                             icon="terminal"
+                            className="px-2.5 py-1.5 text-label-md"
                             onClick={() => handleOpenLogs(c)}
                           >
                             Ver logs
@@ -456,9 +446,9 @@ export function SystemMonitorPage() {
         open={logsModalOpen}
         onClose={() => setLogsModalOpen(false)}
         title={`Logs — ${selectedContainer?.name || ""}`}
-        size="xl"
+        maxWidth="max-w-4xl"
       >
-        <div className="flex flex-col gap-3">
+        <div className="px-6 py-5 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <input
               type="text"
@@ -483,8 +473,8 @@ export function SystemMonitorPage() {
               </select>
               <Button
                 variant="secondary"
-                size="sm"
                 icon="refresh"
+                className="px-3 py-1.5 text-label-md"
                 onClick={() => loadLogs(selectedContainer, logTail)}
                 disabled={logsLoading}
               >

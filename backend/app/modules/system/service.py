@@ -182,15 +182,6 @@ class SystemMonitorService:
                     func.coalesce(
                         func.sum(
                             case(
-                                ((Invoice.deleted_at.is_(None)) & (Invoice.status == "CANCELLED"), 1),
-                                else_=0,
-                            )
-                        ),
-                        0,
-                    ),
-                    func.coalesce(
-                        func.sum(
-                            case(
                                 ((Invoice.deleted_at.is_(None)) & (Invoice.status == "PAID"), 1),
                                 else_=0,
                             )
@@ -209,28 +200,7 @@ class SystemMonitorService:
                     func.coalesce(
                         func.sum(
                             case(
-                                ((Invoice.deleted_at.is_(None)) & (Invoice.operation_type == "INBOUND"), 1),
-                                else_=0,
-                            )
-                        ),
-                        0,
-                    ),
-                    func.coalesce(
-                        func.sum(
-                            case(
-                                ((Invoice.deleted_at.is_(None)) & (Invoice.operation_type == "OUTBOUND"), 1),
-                                else_=0,
-                            )
-                        ),
-                        0,
-                    ),
-                    func.coalesce(
-                        func.sum(
-                            case(
-                                (
-                                    (Invoice.deleted_at.is_(None)) & (Invoice.status != "CANCELLED"),
-                                    Invoice.total_amount,
-                                ),
+                                (Invoice.deleted_at.is_(None), Invoice.total_amount),
                                 else_=0,
                             )
                         ),
@@ -253,11 +223,8 @@ class SystemMonitorService:
         (
             total_all,
             active_count,
-            cancelled_count,
             paid_count,
             pending_count,
-            inbound_count,
-            outbound_count,
             total_amount,
             first_at,
             last_30d_count,
@@ -275,11 +242,8 @@ class SystemMonitorService:
         return InvoiceStatsOut(
             total_invoices=int(total_all or 0),
             active_invoices=int(active_count or 0),
-            cancelled_invoices=int(cancelled_count or 0),
             paid_invoices=int(paid_count or 0),
             pending_invoices=int(pending_count or 0),
-            inbound_invoices=int(inbound_count or 0),
-            outbound_invoices=int(outbound_count or 0),
             total_amount=Decimal(str(total_amount or "0.00")),
             avg_per_day_overall=avg_overall,
             avg_per_day_last_30d=avg_30d,
@@ -434,14 +398,12 @@ class SystemMonitorService:
             )
 
     async def get_overview(self) -> SystemOverviewOut:
+        # Run DB queries sequentially on the shared AsyncSession while collecting OS/Docker in parallel
         server_task = asyncio.to_thread(_collect_server_metrics)
-        invoices_task = self._get_invoice_stats()
-        storage_task = self._get_storage_consumption()
         docker_task = self._get_docker_overview()
-
-        server, invoices, storage, docker = await asyncio.gather(
-            server_task, invoices_task, storage_task, docker_task
-        )
+        invoices = await self._get_invoice_stats()
+        storage = await self._get_storage_consumption()
+        server, docker = await asyncio.gather(server_task, docker_task)
         return SystemOverviewOut(
             generated_at=datetime.now(UTC),
             server=server,

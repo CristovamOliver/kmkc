@@ -7,9 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.fiscal_parties.schemas import FiscalPartyOut
 
-InvoiceStatus = Literal["PAID", "PENDING", "CANCELLED"]
+InvoiceStatus = Literal["PAID", "PENDING"]
 FiscalModel = Literal["NFE", "NFSE"]
-OperationType = Literal["INBOUND", "OUTBOUND"]
 
 
 class InvoiceFileOut(BaseModel):
@@ -42,21 +41,16 @@ class InvoiceOut(BaseModel):
 
     id: UUID
     fiscal_model: FiscalModel
-    operation_type: OperationType
     status: InvoiceStatus
     invoice_number: str
     series: str
     access_key: str | None = None
-    verification_code: str | None = None
     issue_date: datetime
     competence_month: date
     operation_nature: str | None = None
     total_amount: Decimal
     receivable_percentage: Decimal = Decimal("5.00")
-    notes: str | None = None
     paid_at: datetime | None = None
-    cancelled_at: datetime | None = None
-    cancellation_reason: str | None = None
     issuer: FiscalPartyOut
     recipient: FiscalPartyOut | None = None
     files: list[InvoiceFileOut]
@@ -76,11 +70,9 @@ class InvoiceParsePreviewOut(BaseModel):
     file_type: Literal["PDF", "XML"]
     extraction_status: str
     fiscal_model: FiscalModel | None = None
-    operation_type: OperationType | None = None
     invoice_number: str | None = None
     series: str | None = None
     access_key: str | None = None
-    verification_code: str | None = None
     issue_date: datetime | None = None
     operation_nature: str | None = None
     total_amount: Decimal | None = None
@@ -91,7 +83,7 @@ class InvoiceParsePreviewOut(BaseModel):
 
 
 class InvoiceStatusUpdateIn(BaseModel):
-    """Request to transition an invoice status (PAID, PENDING, CANCELLED)."""
+    """Request to transition an invoice status (PAID or PENDING)."""
 
     status: InvoiceStatus
     reason: str | None = Field(default=None, max_length=500)
@@ -101,7 +93,6 @@ class InvoiceUpdateIn(BaseModel):
     """Request to update editable fiscal metadata on an active invoice."""
 
     fiscal_model: FiscalModel | None = None
-    operation_type: OperationType | None = None
     invoice_number: str | None = Field(default=None, min_length=1, max_length=20)
     series: str | None = Field(default=None, min_length=1, max_length=10)
     issuer_document: str | None = Field(default=None, max_length=20)
@@ -114,13 +105,11 @@ class InvoiceUpdateIn(BaseModel):
     total_amount: Decimal | None = Field(default=None, ge=0)
     receivable_percentage: Decimal | None = Field(default=None, ge=0, le=100)
     operation_nature: str | None = Field(default=None, max_length=200)
-    notes: str | None = Field(default=None, max_length=2000)
 
 
 class BatchInvoiceItemMetadataIn(BaseModel):
     """Optional per-file overrides when uploading multiple invoices in a batch."""
 
-    operation_type: OperationType | None = None
     fiscal_model: FiscalModel | None = None
     invoice_number: str | None = None
     series: str | None = None
@@ -133,8 +122,7 @@ class BatchInvoiceItemMetadataIn(BaseModel):
     operation_nature: str | None = None
     total_amount: Decimal | None = None
     receivable_percentage: Decimal | None = Field(default=None, ge=0, le=100)
-    initial_status: Literal["PAID", "PENDING"] | None = None
-    notes: str | None = None
+    initial_status: InvoiceStatus | None = None
 
 
 class BatchInvoiceItemResultOut(BaseModel):
@@ -157,16 +145,12 @@ class BatchInvoiceUploadOut(BaseModel):
 
 
 class DashboardKpiOut(BaseModel):
-    """Operational KPIs for dashboard."""
+    """Operational KPIs for Home screen."""
 
-    inbound_count: int
-    outbound_count: int
+    total_count: int
     pending_count: int
     paid_count: int
-    cancelled_count: int
-    inbound_week_delta: int
-    paid_amount: Decimal
-    pending_amount: Decimal
+    week_delta: int
 
 
 class WeeklyVolumePointOut(BaseModel):
@@ -174,12 +158,11 @@ class WeeklyVolumePointOut(BaseModel):
 
     day_label: str
     date: date
-    inbound_count: int
-    outbound_count: int
+    count: int
 
 
 class DashboardOut(BaseModel):
-    """Aggregated payload for the Dashboard screen."""
+    """Aggregated payload for the Home screen."""
 
     period_start: date
     period_end: date

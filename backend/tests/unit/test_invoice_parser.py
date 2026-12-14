@@ -63,7 +63,6 @@ def test_parse_nfe_xml_extracts_all_fields() -> None:
     parsed = parse_xml_invoice(SAMPLE_NFE_XML, own_cnpj="09876543000121")
     assert parsed.extraction_status == "EXTRACTED"
     assert parsed.fiscal_model == "NFE"
-    assert parsed.operation_type == "INBOUND"
     assert parsed.invoice_number == "4128"
     assert parsed.series == "1"
     assert parsed.access_key == "35261212345678000190550010000041281029384756"
@@ -86,7 +85,6 @@ def test_parse_pdf_danfe_extracts_key_cnpj_and_amount() -> None:
     parsed = parse_pdf_invoice(pdf_bytes, own_cnpj="09876543000121")
     assert parsed.extraction_status == "EXTRACTED"
     assert parsed.fiscal_model == "NFE"
-    assert parsed.operation_type == "INBOUND"
     assert parsed.access_key == "35261212345678000190550010000041281029384756"
     assert parsed.issuer.document_number == "12345678000190"
     assert parsed.issuer.legal_name == "AUTO PECAS MERIDIONAL LTDA"

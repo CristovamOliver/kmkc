@@ -30,10 +30,11 @@ class AuthRepository:
         token.revoked_at = datetime.now(UTC)
         await self.session.flush()
 
-    async def revoke_all_user_refresh_tokens(self, user_id: UUID) -> None:
-        stmt = (
-            update(RefreshToken)
-            .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
-            .values(revoked_at=datetime.now(UTC))
-        )
+    async def revoke_all_user_refresh_tokens(
+        self, user_id: UUID, exclude_token_hash: str | None = None
+    ) -> None:
+        filters = [RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None)]
+        if exclude_token_hash:
+            filters.append(RefreshToken.token_hash != exclude_token_hash)
+        stmt = update(RefreshToken).where(*filters).values(revoked_at=datetime.now(UTC))
         await self.session.execute(stmt)

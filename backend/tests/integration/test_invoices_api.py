@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.security import hash_password
-from app.modules.users.models import CompanyUnit, Department, Role, User
+from app.modules.invoices.models import Invoice
+from app.modules.users.models import Role, User
 from tests.conftest import login_as
 from tests.unit.test_invoice_parser import SAMPLE_NFE_XML, _build_danfe_pdf_bytes
 
@@ -37,7 +38,7 @@ async def test_invoice_upload_status_lifecycle_and_download(client: AsyncClient)
     invoice = create_resp.json()
     invoice_id = invoice["id"]
     assert invoice["status"] == "PENDING"
-    assert invoice["operation_type"] == "INBOUND"
+    assert "operation_type" not in invoice
     assert invoice["receivable_percentage"] == "5.00"
     assert len(invoice["files"]) == 1
 
@@ -51,7 +52,7 @@ async def test_invoice_upload_status_lifecycle_and_download(client: AsyncClient)
     assert attach_resp.status_code == 200
     assert len(attach_resp.json()["files"]) == 2
 
-    # 4. Transition status PENDING -> PAID -> CANCELLED
+    # 4. Transition status PENDING -> PAID -> PENDING; CANCELLED is rejected (422)
     paid_resp = await client.patch(
         f"/api/v1/invoices/{invoice_id}/status",
         headers=headers,
@@ -64,19 +65,19 @@ async def test_invoice_upload_status_lifecycle_and_download(client: AsyncClient)
     cancel_resp = await client.patch(
         f"/api/v1/invoices/{invoice_id}/status",
         headers=headers,
-        json={"status": "CANCELLED", "reason": "Cancelada pelo emitente na SEFAZ"},
+        json={"status": "CANCELLED", "reason": "Cancelamento removido"},
     )
-    assert cancel_resp.status_code == 200
-    assert cancel_resp.json()["status"] == "CANCELLED"
-    assert len(cancel_resp.json()["status_history"]) == 3
+    assert cancel_resp.status_code == 422
 
-    # Cannot revert cancelled invoice
-    revert_resp = await client.patch(
+    reopen_resp = await client.patch(
         f"/api/v1/invoices/{invoice_id}/status",
         headers=headers,
-        json={"status": "PAID"},
+        json={"status": "PENDING", "reason": "Reaberta para conferência"},
     )
-    assert revert_resp.status_code == 422
+    assert reopen_resp.status_code == 200
+    assert reopen_resp.json()["status"] == "PENDING"
+    assert reopen_resp.json()["paid_at"] is None
+    assert len(reopen_resp.json()["status_history"]) == 3
 
     # 5. Download & inline view PDF DANFE
     dl_resp = await client.get(
@@ -100,13 +101,15 @@ async def test_invoice_upload_status_lifecycle_and_download(client: AsyncClient)
     )
     assert invalid_type_resp.status_code == 422
 
-    # 6. Dashboard reflects counts and weekly volume grouped by registration date (created_at)
+    # 6. Dashboard reflects unified counts and weekly volume grouped by registration date (created_at)
     dash_resp = await client.get("/api/v1/invoices/dashboard", headers=headers)
     assert dash_resp.status_code == 200
     dash_data = dash_resp.json()
-    assert dash_data["kpis"]["cancelled_count"] == 1
-    assert dash_data["kpis"]["inbound_week_delta"] == 1
-    assert sum(day["inbound_count"] for day in dash_data["weekly_volume"]) == 1
+    assert dash_data["kpis"]["total_count"] == 1
+    assert dash_data["kpis"]["pending_count"] == 1
+    assert dash_data["kpis"]["paid_count"] == 0
+    assert dash_data["kpis"]["week_delta"] == 1
+    assert sum(day["count"] for day in dash_data["weekly_volume"]) == 1
 
 
 async def test_invoice_rejects_invalid_magic_bytes(client: AsyncClient) -> None:
@@ -129,7 +132,7 @@ async def test_invoice_rejects_invalid_magic_bytes(client: AsyncClient) -> None:
     assert fake_xml.status_code == 422
 
 
-async def test_invoice_idor_blocked_across_units(
+async def test_standard_user_cannot_delete_invoice_without_delete_permission(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
     settings = get_settings()
@@ -145,60 +148,21 @@ async def test_invoice_idor_blocked_across_units(
     assert create_resp.status_code == 201
     invoice_id = create_resp.json()["id"]
 
-    other_unit = CompanyUnit(
-        code="FILIAL_SP",
-        legal_name="KMKC Filial SP Ltda",
-        trade_name="Filial SP",
-        cnpj="11222333000181",
-        is_headquarters=False,
+    user_role = (await db_session.execute(select(Role).where(Role.code == "user"))).scalar_one()
+    std_user = User(
+        role_id=user_role.id,
+        full_name="Operador Fiscal",
+        username="OperadorFiscal",
+        password_hash=hash_password("Operador@2026!"),
         is_active=True,
     )
-    db_session.add(other_unit)
-    await db_session.flush()
-
-    admin_role = (await db_session.execute(select(Role).where(Role.code == "admin"))).scalar_one()
-    dept = (await db_session.execute(select(Department))).scalars().first()
-    assert dept is not None
-
-    other_user = User(
-        unit_id=other_unit.id,
-        department_id=dept.id,
-        role_id=admin_role.id,
-        full_name="Gestor Filial SP",
-        username="GestorFilialSP",
-        password_hash=hash_password("Filial@2026!"),
-        is_active=True,
-    )
-    db_session.add(other_user)
+    db_session.add(std_user)
     await db_session.commit()
 
-    other_tokens = await login_as(client, "GestorFilialSP", "Filial@2026!")
-    other_headers = {"Authorization": f"Bearer {other_tokens['access_token']}"}
+    user_tokens = await login_as(client, "OperadorFiscal", "Operador@2026!")
+    user_headers = {"Authorization": f"Bearer {user_tokens['access_token']}"}
 
-    assert (await client.get(f"/api/v1/invoices/{invoice_id}", headers=other_headers)).status_code == 404
-    assert (
-        await client.patch(
-            f"/api/v1/invoices/{invoice_id}/status",
-            headers=other_headers,
-            json={"status": "PAID"},
-        )
-    ).status_code == 404
-    assert (
-        await client.patch(
-            f"/api/v1/invoices/{invoice_id}",
-            headers=other_headers,
-            json={"invoice_number": "9999"},
-        )
-    ).status_code == 404
-    assert (
-        await client.get(f"/api/v1/invoices/{invoice_id}/files/PDF/view", headers=other_headers)
-    ).status_code == 404
-    assert (
-        await client.delete(f"/api/v1/invoices/{invoice_id}", headers=other_headers)
-    ).status_code == 404
-    assert (
-        await client.get(f"/api/v1/invoices/{invoice_id}/files/XML/download", headers=other_headers)
-    ).status_code == 404
+    assert (await client.delete(f"/api/v1/invoices/{invoice_id}", headers=user_headers)).status_code == 403
 
 
 def _make_nfe_xml(invoice_number: str, key_suffix: str) -> bytes:
@@ -300,7 +264,7 @@ async def test_upload_size_limit_is_60mb_and_enforced(
     assert "1 MB" in resp.json()["error"]["message"]
 
 
-async def test_update_invoice_metadata_and_reject_cancelled(client: AsyncClient) -> None:
+async def test_update_invoice_metadata(client: AsyncClient) -> None:
     settings = get_settings()
     tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
@@ -320,7 +284,6 @@ async def test_update_invoice_metadata_and_reject_cancelled(client: AsyncClient)
         json={
             "invoice_number": "7001-REV",
             "series": "2",
-            "operation_type": "OUTBOUND",
             "issuer_document": "12345678000190",
             "issuer_name": "Auto Pecas Meridional Atualizada Ltda",
             "total_amount": "4125.50",
@@ -334,7 +297,6 @@ async def test_update_invoice_metadata_and_reject_cancelled(client: AsyncClient)
     updated = update_resp.json()
     assert updated["invoice_number"] == "7001-REV"
     assert updated["series"] == "2"
-    assert updated["operation_type"] == "OUTBOUND"
     assert updated["issuer"]["legal_name"] == "Auto Pecas Meridional Atualizada Ltda"
     assert updated["total_amount"] == "4125.50"
     assert updated["receivable_percentage"] == "12.50"
@@ -348,23 +310,10 @@ async def test_update_invoice_metadata_and_reject_cancelled(client: AsyncClient)
     )
     assert invalid_pct_resp.status_code == 422
 
-    # Cancel invoice and ensure subsequent edits are rejected
-    cancel_resp = await client.patch(
-        f"/api/v1/invoices/{invoice_id}/status",
-        headers=headers,
-        json={"status": "CANCELLED", "reason": "Cancelada para teste"},
-    )
-    assert cancel_resp.status_code == 200
 
-    blocked_resp = await client.patch(
-        f"/api/v1/invoices/{invoice_id}",
-        headers=headers,
-        json={"invoice_number": "7001-BLOCKED"},
-    )
-    assert blocked_resp.status_code == 422
-
-
-async def test_delete_invoice_removes_from_listing_and_allows_reupload(client: AsyncClient) -> None:
+async def test_delete_invoice_preserves_access_key_and_allows_reupload(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
     settings = get_settings()
     tokens = await login_as(client, settings.seed_admin_username, settings.seed_admin_password)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
@@ -378,9 +327,16 @@ async def test_delete_invoice_removes_from_listing_and_allows_reupload(client: A
     )
     assert create_resp.status_code == 201
     invoice_id = create_resp.json()["id"]
+    orig_access_key = create_resp.json()["access_key"]
 
     del_resp = await client.delete(f"/api/v1/invoices/{invoice_id}", headers=headers)
     assert del_resp.status_code == 200
+
+    # Soft-deleted record keeps its access_key for audit trail
+    deleted_row = (
+        await db_session.execute(select(Invoice).where(Invoice.deleted_at.is_not(None)))
+    ).scalar_one()
+    assert deleted_row.access_key == orig_access_key
 
     # No longer visible via detail or listing
     assert (await client.get(f"/api/v1/invoices/{invoice_id}", headers=headers)).status_code == 404
@@ -388,7 +344,7 @@ async def test_delete_invoice_removes_from_listing_and_allows_reupload(client: A
     assert list_resp.status_code == 200
     assert all(item["id"] != invoice_id for item in list_resp.json()["items"])
 
-    # Re-uploading the same invoice XML succeeds cleanly
+    # Re-uploading the same invoice XML succeeds cleanly thanks to partial unique index
     reupload_resp = await client.post(
         "/api/v1/invoices",
         headers=headers,

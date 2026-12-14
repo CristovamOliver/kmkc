@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -89,50 +89,24 @@ class ReportRepository:
             await self.session.flush()
         return requeued, failed
 
-    async def get_by_id(self, report_id: UUID, unit_id: UUID | None = None) -> FiscalReport | None:
+    async def cleanup_old_reports(self, cutoff: datetime) -> list[str]:
+        """Delete completed/failed report rows older than cutoff and return their storage paths."""
+        stmt = select(FiscalReport).where(
+            FiscalReport.status.in_(("COMPLETED", "FAILED")),
+            FiscalReport.created_at < cutoff,
+        )
+        expired = list((await self.session.execute(stmt)).scalars().all())
+        storage_paths = [r.storage_path for r in expired if r.storage_path]
+        for report in expired:
+            await self.session.delete(report)
+        if expired:
+            await self.session.flush()
+        return storage_paths
+
+    async def get_by_id(self, report_id: UUID) -> FiscalReport | None:
         stmt = (
             select(FiscalReport)
             .where(FiscalReport.id == report_id)
             .options(selectinload(FiscalReport.generator))
         )
-        if unit_id is not None:
-            stmt = stmt.where(FiscalReport.unit_id == unit_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
-
-    async def list_paginated(
-        self, unit_id: UUID, page: int = 1, page_size: int = 20
-    ) -> tuple[list[FiscalReport], int]:
-        total = (
-            await self.session.execute(
-                select(func.count(FiscalReport.id)).where(FiscalReport.unit_id == unit_id)
-            )
-        ).scalar_one()
-
-        stmt = (
-            select(FiscalReport)
-            .where(FiscalReport.unit_id == unit_id)
-            .options(selectinload(FiscalReport.generator))
-            .order_by(FiscalReport.created_at.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-        )
-        items = list((await self.session.execute(stmt)).scalars().all())
-        return items, total
-
-    async def list_by_ids(self, report_ids: list[UUID], unit_id: UUID) -> list[FiscalReport]:
-        if not report_ids:
-            return []
-        stmt = select(FiscalReport).where(
-            FiscalReport.unit_id == unit_id,
-            FiscalReport.id.in_(report_ids),
-        )
-        return list((await self.session.execute(stmt)).scalars().all())
-
-    async def list_all_for_unit(self, unit_id: UUID) -> list[FiscalReport]:
-        stmt = select(FiscalReport).where(FiscalReport.unit_id == unit_id)
-        return list((await self.session.execute(stmt)).scalars().all())
-
-    async def delete_many(self, reports: list[FiscalReport]) -> None:
-        for report in reports:
-            await self.session.delete(report)
-        await self.session.flush()

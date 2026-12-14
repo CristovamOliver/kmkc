@@ -1,7 +1,7 @@
 import { GlassCard } from "../../../components/ui/GlassCard";
 
 export function WeeklyVolumeChart({ data = [] }) {
-  const maxVal = Math.max(1, ...data.map((d) => Number(d.inbound_count || 0)));
+  const maxVal = Math.max(1, ...data.map((d) => Number(d.count || 0)));
 
   return (
     <GlassCard className="lg:col-span-8 p-gutter-lg flex flex-col justify-between gap-gutter-md">
@@ -17,27 +17,28 @@ export function WeeklyVolumeChart({ data = [] }) {
         <div className="flex items-center gap-gutter-md">
           <span className="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-on-surface-variant">
             <span className="w-2.5 h-2.5 rounded-full bg-light-primary-container inline-block" />
-            Entradas
+            Notas registradas
           </span>
         </div>
       </header>
 
       <div className="grid grid-cols-7 gap-gutter-sm sm:gap-gutter-md items-end h-52 pt-gutter-md border-b border-light-outline-variant/40 pb-2">
         {data.map((bucket) => {
-          const inHeight = Math.max(4, Math.round((bucket.inbound_count / maxVal) * 124));
+          const count = Number(bucket.count || 0);
+          const barHeight = Math.max(4, Math.round((count / maxVal) * 124));
           return (
             <div key={bucket.date} className="flex flex-col items-center gap-gutter-xs h-full justify-end">
               <div className="flex items-end justify-center h-40">
                 <div className="flex flex-col items-center gap-1">
-                  {bucket.inbound_count > 0 ? (
+                  {count > 0 ? (
                     <span className="font-mono text-[11px] leading-none text-light-on-surface-variant tabular-nums">
-                      {bucket.inbound_count}
+                      {count}
                     </span>
                   ) : null}
                   <div
                     className="w-5 sm:w-7 rounded-t bg-light-primary-container transition-all"
-                    style={{ height: `${bucket.inbound_count === 0 ? 4 : inHeight}px` }}
-                    title={`Entradas: ${bucket.inbound_count}`}
+                    style={{ height: `${count === 0 ? 4 : barHeight}px` }}
+                    title={`Notas: ${count}`}
                   />
                 </div>
               </div>

@@ -1,12 +1,12 @@
 import hashlib
 import re
-import unicodedata
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationAppException
 from app.modules.fiscal_parties.models import FiscalParty
+from app.shared.utils import strip_accents
 
 _SYNTHETIC_FOREIGN_DOC_RE = re.compile(r"^EX[0-9A-F]{12}$")
 _TRAILING_ID_MARKER_RE = re.compile(
@@ -22,17 +22,13 @@ def normalize_client_display_name(raw_name: str | None) -> str:
     if not cleaned:
         return ""
 
-    # 1. Strip explicit trailing document markers followed by digits (e.g. "C.i. 5285202", "CI 4661806 LP")
     candidate = _TRAILING_ID_MARKER_RE.sub("", cleaned).strip(" -–—/,:#")
-    # 2. Strip any trailing numeric sequence and anything after it (e.g. "4661806", "3871808-SC")
-    #    Only when there is already a real name (at least 2 letters) before the digits.
     match = _TRAILING_NUMBER_SUFFIX_RE.search(candidate)
     if match:
         prefix = candidate[: match.start()].strip(" -–—/,:#")
         if sum(ch.isalpha() for ch in prefix) >= 2:
             candidate = prefix
 
-    # Clean trailing punctuation like dangling hyphens/slashes while keeping valid name text
     candidate = candidate.strip(" -–—/,:#")
     return candidate if sum(ch.isalpha() for ch in candidate) >= 2 else cleaned
 
@@ -40,9 +36,7 @@ def normalize_client_display_name(raw_name: str | None) -> str:
 def client_group_key(raw_name: str | None) -> str:
     """Accent-insensitive, case-insensitive grouping key based on normalized full client name."""
     display = normalize_client_display_name(raw_name)
-    decomposed = unicodedata.normalize("NFKD", display)
-    ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return re.sub(r"\s+", " ", ascii_only).strip().upper()
+    return re.sub(r"\s+", " ", strip_accents(display)).strip().upper()
 
 
 def is_synthetic_document(raw_doc: str | None) -> bool:
@@ -125,7 +119,6 @@ class FiscalPartyRepository:
         raw_document: str,
         legal_name: str | None = None,
         trade_name: str | None = None,
-        state_registration: str | None = None,
         city: str | None = None,
         state: str | None = None,
         overwrite_name: bool = False,
@@ -145,28 +138,19 @@ class FiscalPartyRepository:
             await self.session.flush()
             return existing
 
-        fallback_name = legal_name.strip()[:200] if legal_name and legal_name.strip() else f"Participante {doc_digits}"
+        fallback_name = (
+            legal_name.strip()[:200]
+            if legal_name and legal_name.strip()
+            else f"Participante {doc_digits}"
+        )
         party = FiscalParty(
             document_type=doc_type,
             document_number=doc_digits,
             legal_name=fallback_name,
             trade_name=trade_name.strip()[:150] if trade_name else None,
-            state_registration=state_registration.strip()[:30] if state_registration else None,
             city=city.strip()[:100] if city else None,
             state=state.strip().upper() if state and len(state.strip()) == 2 else None,
         )
         self.session.add(party)
         await self.session.flush()
         return party
-
-    async def search(self, query: str | None = None, limit: int = 20) -> list[FiscalParty]:
-        stmt = select(FiscalParty)
-        if query and query.strip():
-            term = f"%{query.strip()}%"
-            digits = re.sub(r"\D", "", query)
-            cond = FiscalParty.legal_name.ilike(term)
-            if digits:
-                cond = cond | FiscalParty.document_number.ilike(f"%{digits}%")
-            stmt = stmt.where(cond)
-        stmt = stmt.order_by(FiscalParty.legal_name.asc()).limit(limit)
-        return list((await self.session.execute(stmt)).scalars().all())

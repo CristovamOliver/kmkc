@@ -17,7 +17,7 @@ from app.modules.fiscal_parties.repository import FiscalPartyRepository
 from app.modules.fiscal_parties.schemas import FiscalPartyOut
 from app.modules.invoices.models import Invoice, InvoiceFile, InvoiceStatusHistory
 from app.modules.invoices.parser import ParsedInvoiceData, parse_pdf_invoice, parse_xml_invoice
-from app.modules.invoices.repository import BRT, InvoiceRepository, compute_week_bounds
+from app.modules.invoices.repository import InvoiceRepository, compute_week_bounds
 from app.modules.invoices.schemas import (
     BatchInvoiceItemMetadataIn,
     BatchInvoiceItemResultOut,
@@ -36,15 +36,11 @@ from app.modules.notifications.repository import NotificationRepository
 from app.modules.users.models import User
 from app.shared.schemas import PaginatedResponse
 from app.shared.storage import LocalFileStorage
+from app.shared.utils import BRT, DEFAULT_RECEIVABLE_PERCENTAGE, format_brl
 
 DAY_LABELS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
-STATUS_LABELS_PT = {"PAID": "Pago", "PENDING": "Pendente", "CANCELLED": "Cancelada"}
+STATUS_LABELS_PT = {"PAID": "Pago", "PENDING": "Pendente"}
 MODEL_LABELS_PT = {"NFE": "NF-e", "NFSE": "NFS-e"}
-
-
-def _format_brl(value: Decimal) -> str:
-    formatted = f"{value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
-    return f"R$ {formatted}"
 
 
 def format_max_upload_mb(max_bytes: int) -> int:
@@ -53,21 +49,13 @@ def format_max_upload_mb(max_bytes: int) -> int:
 
 @dataclass(frozen=True)
 class UploadActorSnapshot:
-    """Detached snapshot of actor/unit fields safe to reuse across session rollbacks."""
+    """Detached snapshot of actor fields safe to reuse across session rollbacks."""
 
     id: UUID
-    unit_id: UUID
-    unit_cnpj: str
-    unit_legal_name: str
 
     @classmethod
     def from_user(cls, user: User) -> "UploadActorSnapshot":
-        return cls(
-            id=user.id,
-            unit_id=user.unit_id,
-            unit_cnpj=user.unit.cnpj,
-            unit_legal_name=user.unit.legal_name,
-        )
+        return cls(id=user.id)
 
 
 def _detect_file_type(filename: str, content_type: str | None, content: bytes | None = None) -> str:
@@ -88,9 +76,6 @@ def _detect_file_type(filename: str, content_type: str | None, content: bytes | 
     return file_type
 
 
-DEFAULT_RECEIVABLE_PERCENTAGE = Decimal("5.00")
-
-
 def _normalize_receivable_percentage(value: Decimal | None) -> Decimal:
     if value is None:
         return DEFAULT_RECEIVABLE_PERCENTAGE
@@ -104,12 +89,10 @@ def _to_invoice_out(inv: Invoice) -> InvoiceOut:
     return InvoiceOut(
         id=inv.id,
         fiscal_model=inv.fiscal_model,  # type: ignore[arg-type]
-        operation_type=inv.operation_type,  # type: ignore[arg-type]
         status=inv.status,  # type: ignore[arg-type]
         invoice_number=inv.invoice_number,
         series=inv.series,
         access_key=inv.access_key,
-        verification_code=inv.verification_code,
         issue_date=inv.issue_date,
         competence_month=inv.competence_month,
         operation_nature=inv.operation_nature,
@@ -119,10 +102,7 @@ def _to_invoice_out(inv: Invoice) -> InvoiceOut:
             if inv.receivable_percentage is not None
             else DEFAULT_RECEIVABLE_PERCENTAGE
         ),
-        notes=inv.notes,
         paid_at=inv.paid_at,
-        cancelled_at=inv.cancelled_at,
-        cancellation_reason=inv.cancellation_reason,
         issuer=FiscalPartyOut.model_validate(inv.issuer),
         recipient=FiscalPartyOut.model_validate(inv.recipient) if inv.recipient else None,
         files=[InvoiceFileOut.model_validate(f) for f in inv.files],
@@ -151,7 +131,7 @@ def _to_invoice_detail(inv: Invoice) -> InvoiceDetailOut:
 
 
 class InvoiceService:
-    """Business logic for invoice upload, PDF/XML parsing, lifecycle status, and dashboard."""
+    """Business logic for invoice upload, PDF/XML parsing, lifecycle status, and Home metrics."""
 
     def __init__(self, session: AsyncSession, storage: LocalFileStorage | None = None) -> None:
         self.session = session
@@ -175,11 +155,9 @@ class InvoiceService:
             file_type=file_type,  # type: ignore[arg-type]
             extraction_status=parsed.extraction_status,
             fiscal_model=parsed.fiscal_model,  # type: ignore[arg-type]
-            operation_type=parsed.operation_type,  # type: ignore[arg-type]
             invoice_number=parsed.invoice_number,
             series=parsed.series,
             access_key=parsed.access_key,
-            verification_code=parsed.verification_code,
             issue_date=parsed.issue_date,
             operation_nature=parsed.operation_nature,
             total_amount=parsed.total_amount,
@@ -195,7 +173,6 @@ class InvoiceService:
         filename: str,
         content_type: str | None,
         content: bytes,
-        operation_type: str | None = None,
         fiscal_model: str | None = None,
         invoice_number: str | None = None,
         series: str | None = None,
@@ -209,7 +186,6 @@ class InvoiceService:
         total_amount: Decimal | None = None,
         receivable_percentage: Decimal | None = None,
         initial_status: str = "PENDING",
-        notes: str | None = None,
     ) -> InvoiceDetailOut:
         actor_snapshot = (
             actor if isinstance(actor, UploadActorSnapshot) else UploadActorSnapshot.from_user(actor)
@@ -222,18 +198,14 @@ class InvoiceService:
 
         file_type = _detect_file_type(filename, content_type, content=content)
         parsed: ParsedInvoiceData = (
-            parse_xml_invoice(content, own_cnpj=actor_snapshot.unit_cnpj)
+            parse_xml_invoice(content, own_cnpj=self.settings.matriz_cnpj)
             if file_type == "XML"
-            else parse_pdf_invoice(content, own_cnpj=actor_snapshot.unit_cnpj)
+            else parse_pdf_invoice(content, own_cnpj=self.settings.matriz_cnpj)
         )
 
         final_model = (fiscal_model or parsed.fiscal_model or "NFE").upper()
         if final_model not in ("NFE", "NFSE"):
             raise ValidationAppException("Modelo fiscal deve ser NFE ou NFSE.")
-
-        final_op = (operation_type or parsed.operation_type or "INBOUND").upper()
-        if final_op not in ("INBOUND", "OUTBOUND"):
-            raise ValidationAppException("Tipo de operação deve ser INBOUND ou OUTBOUND.")
 
         final_number = (invoice_number or parsed.invoice_number or "").strip()
         if not final_number:
@@ -245,13 +217,9 @@ class InvoiceService:
 
         final_issuer_doc = (issuer_document or parsed.issuer.document_number or "").strip()
         if not final_issuer_doc:
-            if final_op == "OUTBOUND":
-                final_issuer_doc = actor_snapshot.unit_cnpj
-                issuer_name = issuer_name or actor_snapshot.unit_legal_name
-            else:
-                raise ValidationAppException(
-                    "Não foi possível identificar o CNPJ/CPF do emitente. Informe manualmente."
-                )
+            raise ValidationAppException(
+                "Não foi possível identificar o CNPJ/CPF do emitente. Informe manualmente."
+            )
 
         final_amount = total_amount if total_amount is not None else parsed.total_amount
         if final_amount is None or final_amount < 0:
@@ -272,7 +240,6 @@ class InvoiceService:
             raw_document=final_issuer_doc,
             legal_name=issuer_name or parsed.issuer.legal_name,
             trade_name=parsed.issuer.trade_name,
-            state_registration=parsed.issuer.state_registration,
             city=parsed.issuer.city,
             state=parsed.issuer.state,
         )
@@ -315,23 +282,19 @@ class InvoiceService:
 
         try:
             invoice = Invoice(
-                unit_id=actor_snapshot.unit_id,
                 uploaded_by=actor_snapshot.id,
                 issuer_id=issuer_party.id,
                 recipient_id=recipient_party.id if recipient_party else None,
                 fiscal_model=final_model,
-                operation_type=final_op,
                 status=initial_status,
                 invoice_number=final_number,
                 series=final_series,
                 access_key=final_access_key,
-                verification_code=parsed.verification_code,
                 issue_date=final_issue_date,
                 competence_month=competence,
                 operation_nature=(operation_nature or parsed.operation_nature or None),
                 total_amount=final_amount,
                 receivable_percentage=final_receivable_pct,
-                notes=notes,
                 paid_at=now if initial_status == "PAID" else None,
             )
             await self.repo.create_invoice(invoice)
@@ -351,7 +314,6 @@ class InvoiceService:
                     file_size_bytes=size_bytes,
                     sha256_hash=sha256_hex,
                     extraction_status=extraction_status,
-                    extracted_payload=parsed.raw_fields,
                     uploaded_by=actor_snapshot.id,
                 )
             )
@@ -368,12 +330,13 @@ class InvoiceService:
 
             model_label = MODEL_LABELS_PT.get(final_model, final_model)
             status_label = STATUS_LABELS_PT.get(initial_status, initial_status)
+            display_party = recipient_party or issuer_party
             await self.notif_repo.create(
                 user_id=actor_snapshot.id,
                 invoice_id=invoice.id,
                 category="INVOICE_UPLOADED",
                 title=f"{model_label} {final_number} registrada",
-                message=f"Nota de {issuer_party.legal_name} no valor de {_format_brl(final_amount)} registrada como {status_label}.",
+                message=f"Nota de {display_party.legal_name} no valor de {format_brl(final_amount)} registrada como {status_label}.",
             )
             await self.session.commit()
         except Exception:
@@ -409,7 +372,6 @@ class InvoiceService:
                 filename=filename,
                 content_type=content_type,
                 content=content,
-                operation_type=meta.operation_type,
                 fiscal_model=meta.fiscal_model,
                 invoice_number=meta.invoice_number,
                 series=meta.series,
@@ -423,7 +385,6 @@ class InvoiceService:
                 total_amount=meta.total_amount,
                 receivable_percentage=item_receivable_pct,
                 initial_status=meta.initial_status or default_initial_status,
-                notes=meta.notes,
             )
             return BatchInvoiceItemResultOut(
                 index=index,
@@ -471,17 +432,16 @@ class InvoiceService:
             max_mb = format_max_upload_mb(self.settings.max_upload_size_bytes)
             raise ValidationAppException(f"O arquivo excede o limite máximo de {max_mb} MB.")
         file_type = _detect_file_type(filename, content_type, content=content)
-        own_cnpj = actor.unit.cnpj
-        invoice = await self.repo.get_by_id(invoice_id, unit_id=actor.unit_id, for_update=True)
+        invoice = await self.repo.get_by_id(invoice_id, for_update=True)
         if not invoice:
             raise NotFoundException("Nota fiscal não encontrada.")
         if await self.repo.get_file(invoice_id, file_type):
             raise ConflictException(f"Esta nota já possui um arquivo {file_type} anexado.")
 
         parsed = (
-            parse_xml_invoice(content, own_cnpj=own_cnpj)
+            parse_xml_invoice(content, own_cnpj=self.settings.matriz_cnpj)
             if file_type == "XML"
-            else parse_pdf_invoice(content, own_cnpj=own_cnpj)
+            else parse_pdf_invoice(content, own_cnpj=self.settings.matriz_cnpj)
         )
         subfolder = f"invoices/{invoice.competence_month.strftime('%Y-%m')}"
         storage_path, sha256_hex, size_bytes = self.storage.save_bytes(
@@ -501,7 +461,6 @@ class InvoiceService:
                     file_size_bytes=size_bytes,
                     sha256_hash=sha256_hex,
                     extraction_status=parsed.extraction_status,
-                    extracted_payload=parsed.raw_fields,
                     uploaded_by=actor.id,
                 )
             )
@@ -511,16 +470,14 @@ class InvoiceService:
             self.storage.delete_if_exists(storage_path)
             raise
 
-        refreshed = await self.repo.get_by_id(invoice.id, unit_id=actor.unit_id)
+        refreshed = await self.repo.get_by_id(invoice.id)
         assert refreshed is not None
         return _to_invoice_detail(refreshed)
 
     async def list_invoices(
         self,
-        unit_id: UUID,
         page: int,
         page_size: int,
-        operation_type: str | None = None,
         status: str | None = None,
         fiscal_model: str | None = None,
         competence_month: date | None = None,
@@ -530,10 +487,8 @@ class InvoiceService:
         sort_dir: str = "desc",
     ) -> PaginatedResponse[InvoiceOut]:
         items, total = await self.repo.list_paginated(
-            unit_id=unit_id,
             page=page,
             page_size=page_size,
-            operation_type=operation_type,
             status=status,
             fiscal_model=fiscal_model,
             competence_month=competence_month,
@@ -549,8 +504,8 @@ class InvoiceService:
             page_size=page_size,
         )
 
-    async def get_invoice_detail(self, invoice_id: UUID, unit_id: UUID) -> InvoiceDetailOut:
-        inv = await self.repo.get_by_id(invoice_id, unit_id=unit_id)
+    async def get_invoice_detail(self, invoice_id: UUID) -> InvoiceDetailOut:
+        inv = await self.repo.get_by_id(invoice_id)
         if not inv:
             raise NotFoundException("Nota fiscal não encontrada.")
         return _to_invoice_detail(inv)
@@ -559,18 +514,14 @@ class InvoiceService:
         self,
         invoice_id: UUID,
         payload: InvoiceUpdateIn,
-        actor: User,
     ) -> InvoiceDetailOut:
-        inv = await self.repo.get_by_id(invoice_id, unit_id=actor.unit_id, for_update=True)
+        inv = await self.repo.get_by_id(invoice_id, for_update=True)
         if not inv:
             raise NotFoundException("Nota fiscal não encontrada.")
-        if inv.status == "CANCELLED":
-            raise ValidationAppException("Uma nota fiscal cancelada não pode ser editada.")
 
         fields_set = payload.model_fields_set
 
         final_model = payload.fiscal_model or inv.fiscal_model
-        final_op = payload.operation_type or inv.operation_type
         final_number = (
             payload.invoice_number.strip()
             if payload.invoice_number is not None
@@ -656,7 +607,6 @@ class InvoiceService:
 
         inv.issuer_id = final_issuer_id
         inv.fiscal_model = final_model
-        inv.operation_type = final_op
         inv.invoice_number = final_number
         inv.series = final_series
         inv.access_key = final_access_key
@@ -689,13 +639,10 @@ class InvoiceService:
                 else None
             )
 
-        if "notes" in fields_set:
-            inv.notes = payload.notes.strip() if payload.notes and payload.notes.strip() else None
-
         inv.updated_at = datetime.now(UTC)
         await self.session.commit()
 
-        refreshed = await self.repo.get_by_id(inv.id, unit_id=actor.unit_id)
+        refreshed = await self.repo.get_by_id(inv.id)
         assert refreshed is not None
         return _to_invoice_detail(refreshed)
 
@@ -706,27 +653,16 @@ class InvoiceService:
         reason: str | None,
         actor: User,
     ) -> InvoiceDetailOut:
-        inv = await self.repo.get_by_id(invoice_id, unit_id=actor.unit_id, for_update=True)
+        inv = await self.repo.get_by_id(invoice_id, for_update=True)
         if not inv:
             raise NotFoundException("Nota fiscal não encontrada.")
         if inv.status == new_status:
             return _to_invoice_detail(inv)
-        if inv.status == "CANCELLED":
-            raise ValidationAppException("Uma nota fiscal cancelada não pode ter seu status revertido.")
-
-        if new_status == "CANCELLED" and (not reason or not reason.strip()):
-            raise ValidationAppException("Informe o motivo do cancelamento da nota fiscal.")
 
         prev = inv.status
         now = datetime.now(UTC)
         inv.status = new_status
-        if new_status == "PAID":
-            inv.paid_at = now
-        elif new_status == "PENDING":
-            inv.paid_at = None
-        elif new_status == "CANCELLED":
-            inv.cancelled_at = now
-            inv.cancellation_reason = reason.strip() if reason else None
+        inv.paid_at = now if new_status == "PAID" else None
 
         await self.repo.add_status_history(
             InvoiceStatusHistory(
@@ -749,16 +685,15 @@ class InvoiceService:
         )
         await self.session.commit()
 
-        refreshed = await self.repo.get_by_id(inv.id, unit_id=actor.unit_id)
+        refreshed = await self.repo.get_by_id(inv.id)
         assert refreshed is not None
         return _to_invoice_detail(refreshed)
 
     async def soft_delete_invoice(self, invoice_id: UUID, actor: User) -> None:
-        inv = await self.repo.get_by_id(invoice_id, unit_id=actor.unit_id, for_update=True)
+        inv = await self.repo.get_by_id(invoice_id, for_update=True)
         if not inv:
             raise NotFoundException("Nota fiscal não encontrada.")
         inv.deleted_at = datetime.now(UTC)
-        inv.access_key = None
         model_label = MODEL_LABELS_PT.get(inv.fiscal_model, inv.fiscal_model)
         await self.notif_repo.create(
             user_id=actor.id,
@@ -770,9 +705,9 @@ class InvoiceService:
         await self.session.commit()
 
     async def get_download_file(
-        self, invoice_id: UUID, file_type: str, unit_id: UUID
+        self, invoice_id: UUID, file_type: str
     ) -> tuple[Path, str, str]:
-        inv = await self.repo.get_by_id(invoice_id, unit_id=unit_id)
+        inv = await self.repo.get_by_id(invoice_id)
         if not inv:
             raise NotFoundException("Nota fiscal não encontrada.")
         file_entity = await self.repo.get_file(invoice_id, file_type)
@@ -781,32 +716,26 @@ class InvoiceService:
         path = self.storage.get_file_path(file_entity.storage_path)
         return path, file_entity.original_filename, file_entity.mime_type
 
-    async def get_dashboard(self, unit_id: UUID) -> DashboardOut:
+    async def get_dashboard(self) -> DashboardOut:
         week_start, week_end = compute_week_bounds()
-        kpis, week_rows, recent_invoices = await self.repo.get_dashboard_metrics(
-            unit_id=unit_id, week_start=week_start, week_end=week_end
+        kpis, week_dates, recent_invoices = await self.repo.get_dashboard_metrics(
+            week_start=week_start, week_end=week_end
         )
 
-        day_counts: dict[date, list[int]] = {}
-        for created_dt, op_type in week_rows:
+        day_counts: dict[date, int] = {}
+        for created_dt in week_dates:
             aware_dt = created_dt if created_dt.tzinfo is not None else created_dt.replace(tzinfo=UTC)
             day_key = aware_dt.astimezone(BRT).date()
-            bucket = day_counts.setdefault(day_key, [0, 0])
-            if op_type == "INBOUND":
-                bucket[0] += 1
-            elif op_type == "OUTBOUND":
-                bucket[1] += 1
+            day_counts[day_key] = day_counts.get(day_key, 0) + 1
 
         weekly_volume: list[WeeklyVolumePointOut] = []
         for offset in range(7):
             current_day = week_start + timedelta(days=offset)
-            day_in, day_out = day_counts.get(current_day, [0, 0])
             weekly_volume.append(
                 WeeklyVolumePointOut(
                     day_label=DAY_LABELS_PT[offset],
                     date=current_day,
-                    inbound_count=day_in,
-                    outbound_count=day_out,
+                    count=day_counts.get(current_day, 0),
                 )
             )
 
@@ -814,14 +743,10 @@ class InvoiceService:
             period_start=week_start,
             period_end=week_end,
             kpis=DashboardKpiOut(
-                inbound_count=int(kpis["inbound_count"]),
-                outbound_count=int(kpis["outbound_count"]),
+                total_count=int(kpis["total_count"]),
                 pending_count=int(kpis["pending_count"]),
                 paid_count=int(kpis["paid_count"]),
-                cancelled_count=int(kpis["cancelled_count"]),
-                inbound_week_delta=int(kpis["inbound_week_delta"]),
-                paid_amount=Decimal(kpis["paid_amount"]),
-                pending_amount=Decimal(kpis["pending_amount"]),
+                week_delta=int(kpis["week_delta"]),
             ),
             weekly_volume=weekly_volume,
             recent_invoices=[_to_invoice_out(inv) for inv in recent_invoices],

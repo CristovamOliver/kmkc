@@ -1,5 +1,5 @@
 import re
-from datetime import UTC, date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -10,9 +10,7 @@ from sqlalchemy.orm import selectinload
 from app.modules.fiscal_parties.models import FiscalParty
 from app.modules.fiscal_parties.repository import client_group_key
 from app.modules.invoices.models import Invoice, InvoiceFile, InvoiceStatusHistory
-from app.modules.users.models import User
-
-BRT = timezone(timedelta(hours=-3))
+from app.shared.utils import BRT
 
 
 class InvoiceRepository:
@@ -30,7 +28,7 @@ class InvoiceRepository:
                 selectinload(Invoice.issuer),
                 selectinload(Invoice.recipient),
                 selectinload(Invoice.files),
-                selectinload(Invoice.uploader).selectinload(User.unit),
+                selectinload(Invoice.uploader),
             )
         )
 
@@ -44,12 +42,9 @@ class InvoiceRepository:
     async def get_by_id(
         self,
         invoice_id: UUID,
-        unit_id: UUID | None = None,
         for_update: bool = False,
     ) -> Invoice | None:
         stmt = self._base_query().where(Invoice.id == invoice_id)
-        if unit_id is not None:
-            stmt = stmt.where(Invoice.unit_id == unit_id)
         if for_update:
             stmt = stmt.with_for_update()
         return (await self.session.execute(stmt)).scalar_one_or_none()
@@ -72,10 +67,8 @@ class InvoiceRepository:
 
     async def list_paginated(
         self,
-        unit_id: UUID,
         page: int = 1,
         page_size: int = 20,
-        operation_type: str | None = None,
         status: str | None = None,
         fiscal_model: str | None = None,
         competence_month: date | None = None,
@@ -84,10 +77,8 @@ class InvoiceRepository:
         sort_by: str = "created_at",
         sort_dir: str = "desc",
     ) -> tuple[list[Invoice], int]:
-        filters = [Invoice.deleted_at.is_(None), Invoice.unit_id == unit_id]
+        filters = [Invoice.deleted_at.is_(None)]
 
-        if operation_type:
-            filters.append(Invoice.operation_type == operation_type)
         if status:
             filters.append(Invoice.status == status)
         if fiscal_model:
@@ -134,10 +125,8 @@ class InvoiceRepository:
         items = list((await self.session.execute(stmt)).scalars().all())
         return items, total
 
-    async def get_client_party_for_unit(
-        self, unit_id: UUID, party_id: UUID
-    ) -> FiscalParty | None:
-        """Verify that a client FiscalParty has at least one active invoice in the unit."""
+    async def get_client_party(self, party_id: UUID) -> FiscalParty | None:
+        """Verify that a client FiscalParty has at least one active invoice."""
         stmt = (
             select(FiscalParty)
             .join(
@@ -150,29 +139,23 @@ class InvoiceRepository:
             .where(
                 FiscalParty.id == party_id,
                 Invoice.deleted_at.is_(None),
-                Invoice.unit_id == unit_id,
-                Invoice.status != "CANCELLED",
             )
             .limit(1)
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    async def get_grouped_client_parties_for_unit(
-        self, unit_id: UUID, party_id: UUID
+    async def get_grouped_client_parties(
+        self, party_id: UUID
     ) -> tuple[FiscalParty | None, list[UUID]]:
-        """Return the validated party and all active-invoice party IDs in the unit sharing its normalized name."""
-        target = await self.get_client_party_for_unit(unit_id=unit_id, party_id=party_id)
+        """Return the validated party and all active-invoice party IDs sharing its normalized name."""
+        target = await self.get_client_party(party_id=party_id)
         if not target:
             return None, []
 
         target_key = client_group_key(target.legal_name)
         stmt = (
             select(Invoice)
-            .where(
-                Invoice.deleted_at.is_(None),
-                Invoice.unit_id == unit_id,
-                Invoice.status != "CANCELLED",
-            )
+            .where(Invoice.deleted_at.is_(None))
             .options(selectinload(Invoice.issuer), selectinload(Invoice.recipient))
         )
         invoices = list((await self.session.execute(stmt)).scalars().all())
@@ -185,35 +168,22 @@ class InvoiceRepository:
 
     async def list_for_export(
         self,
-        unit_id: UUID,
         competence_month: date | None = None,
-        fiscal_model: str | None = None,
-        operation_type: str | None = None,
         status: str | None = None,
         party_id: UUID | None = None,
         party_ids: list[UUID] | None = None,
-        exclude_cancelled: bool = False,
         created_from: datetime | None = None,
         created_to_excl: datetime | None = None,
     ) -> list[Invoice]:
-        filters = [
-            Invoice.deleted_at.is_(None),
-            Invoice.unit_id == unit_id,
-        ]
+        filters = [Invoice.deleted_at.is_(None)]
         if created_from is not None:
             filters.append(Invoice.created_at >= created_from)
         if created_to_excl is not None:
             filters.append(Invoice.created_at < created_to_excl)
         if competence_month is not None and created_from is None and created_to_excl is None:
             filters.append(Invoice.competence_month == competence_month.replace(day=1))
-        if fiscal_model:
-            filters.append(Invoice.fiscal_model == fiscal_model)
-        if operation_type:
-            filters.append(Invoice.operation_type == operation_type)
         if status:
             filters.append(Invoice.status == status)
-        if exclude_cancelled:
-            filters.append(Invoice.status != "CANCELLED")
         resolved_party_ids = list(party_ids) if party_ids else ([party_id] if party_id is not None else [])
         if resolved_party_ids:
             filters.append(
@@ -227,25 +197,22 @@ class InvoiceRepository:
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def get_dashboard_metrics(
-        self, unit_id: UUID, week_start: date, week_end: date
-    ) -> tuple[dict[str, int | Decimal], list[tuple[datetime, str]], list[Invoice]]:
+        self, week_start: date, week_end: date
+    ) -> tuple[dict[str, int], list[datetime], list[Invoice]]:
         week_start_dt = datetime.combine(week_start, time.min, tzinfo=BRT).astimezone(UTC)
         week_end_excl = datetime.combine(
             week_end + timedelta(days=1), time.min, tzinfo=BRT
         ).astimezone(UTC)
 
         kpi_stmt = select(
-            func.coalesce(func.sum(case((Invoice.operation_type == "INBOUND", 1), else_=0)), 0).label("inbound_count"),
-            func.coalesce(func.sum(case((Invoice.operation_type == "OUTBOUND", 1), else_=0)), 0).label("outbound_count"),
+            func.count(Invoice.id).label("total_count"),
             func.coalesce(func.sum(case((Invoice.status == "PENDING", 1), else_=0)), 0).label("pending_count"),
             func.coalesce(func.sum(case((Invoice.status == "PAID", 1), else_=0)), 0).label("paid_count"),
-            func.coalesce(func.sum(case((Invoice.status == "CANCELLED", 1), else_=0)), 0).label("cancelled_count"),
             func.coalesce(
                 func.sum(
                     case(
                         (
-                            (Invoice.operation_type == "INBOUND")
-                            & (Invoice.created_at >= week_start_dt)
+                            (Invoice.created_at >= week_start_dt)
                             & (Invoice.created_at < week_end_excl),
                             1,
                         ),
@@ -253,133 +220,59 @@ class InvoiceRepository:
                     )
                 ),
                 0,
-            ).label("inbound_week_delta"),
-            func.coalesce(
-                func.sum(case((Invoice.status == "PAID", Invoice.total_amount), else_=Decimal("0.00"))),
-                Decimal("0.00"),
-            ).label("paid_amount"),
-            func.coalesce(
-                func.sum(case((Invoice.status == "PENDING", Invoice.total_amount), else_=Decimal("0.00"))),
-                Decimal("0.00"),
-            ).label("pending_amount"),
-        ).where(Invoice.deleted_at.is_(None), Invoice.unit_id == unit_id)
+            ).label("week_delta"),
+        ).where(Invoice.deleted_at.is_(None))
 
         kpi_row = (await self.session.execute(kpi_stmt)).mappings().one()
         kpis = {
-            "inbound_count": int(kpi_row["inbound_count"]),
-            "outbound_count": int(kpi_row["outbound_count"]),
+            "total_count": int(kpi_row["total_count"]),
             "pending_count": int(kpi_row["pending_count"]),
             "paid_count": int(kpi_row["paid_count"]),
-            "cancelled_count": int(kpi_row["cancelled_count"]),
-            "inbound_week_delta": int(kpi_row["inbound_week_delta"]),
-            "paid_amount": Decimal(kpi_row["paid_amount"]),
-            "pending_amount": Decimal(kpi_row["pending_amount"]),
+            "week_delta": int(kpi_row["week_delta"]),
         }
 
-        week_stmt = select(Invoice.created_at, Invoice.operation_type).where(
+        week_stmt = select(Invoice.created_at).where(
             Invoice.deleted_at.is_(None),
-            Invoice.unit_id == unit_id,
             Invoice.created_at >= week_start_dt,
             Invoice.created_at < week_end_excl,
         )
-        week_rows = list((await self.session.execute(week_stmt)).all())
+        week_dates = list((await self.session.execute(week_stmt)).scalars().all())
 
         recent_stmt = (
             self._list_query()
-            .where(Invoice.deleted_at.is_(None), Invoice.unit_id == unit_id)
+            .where(Invoice.deleted_at.is_(None))
             .order_by(Invoice.created_at.desc())
             .limit(10)
         )
         recent_invoices = list((await self.session.execute(recent_stmt)).scalars().all())
-        return kpis, [(r[0], r[1]) for r in week_rows], recent_invoices
+        return kpis, week_dates, recent_invoices
 
     async def get_summary_metrics(
         self,
-        unit_id: UUID,
         competence_month: date | None = None,
-        fiscal_model: str | None = None,
-        operation_type: str | None = None,
         status: str | None = None,
         created_from: datetime | None = None,
         created_to_excl: datetime | None = None,
     ) -> dict[str, int | Decimal]:
-        filters = [
-            Invoice.deleted_at.is_(None),
-            Invoice.unit_id == unit_id,
-        ]
+        filters = [Invoice.deleted_at.is_(None)]
         if created_from is not None:
             filters.append(Invoice.created_at >= created_from)
         if created_to_excl is not None:
             filters.append(Invoice.created_at < created_to_excl)
         if competence_month is not None and created_from is None and created_to_excl is None:
             filters.append(Invoice.competence_month == competence_month.replace(day=1))
-        if fiscal_model:
-            filters.append(Invoice.fiscal_model == fiscal_model)
-        if operation_type:
-            filters.append(Invoice.operation_type == operation_type)
         if status:
             filters.append(Invoice.status == status)
 
         stmt = select(
             func.count(Invoice.id).label("total_count"),
             func.coalesce(func.sum(Invoice.total_amount), Decimal("0.00")).label("total_amount"),
-            func.coalesce(func.sum(case((Invoice.operation_type == "INBOUND", 1), else_=0)), 0).label("inbound_count"),
-            func.coalesce(
-                func.sum(case((Invoice.operation_type == "INBOUND", Invoice.total_amount), else_=Decimal("0.00"))),
-                Decimal("0.00"),
-            ).label("inbound_amount"),
-            func.coalesce(func.sum(case((Invoice.operation_type == "OUTBOUND", 1), else_=0)), 0).label("outbound_count"),
-            func.coalesce(
-                func.sum(case((Invoice.operation_type == "OUTBOUND", Invoice.total_amount), else_=Decimal("0.00"))),
-                Decimal("0.00"),
-            ).label("outbound_amount"),
-            func.coalesce(
-                func.sum(case(((Invoice.fiscal_model == "NFE") & (Invoice.operation_type == "OUTBOUND"), 1), else_=0)),
-                0,
-            ).label("nfe_out_count"),
-            func.coalesce(
-                func.sum(
-                    case(
-                        ((Invoice.fiscal_model == "NFE") & (Invoice.operation_type == "OUTBOUND"), Invoice.total_amount),
-                        else_=Decimal("0.00"),
-                    )
-                ),
-                Decimal("0.00"),
-            ).label("nfe_out_amount"),
-            func.coalesce(
-                func.sum(case(((Invoice.fiscal_model == "NFE") & (Invoice.operation_type == "INBOUND"), 1), else_=0)),
-                0,
-            ).label("nfe_in_count"),
-            func.coalesce(
-                func.sum(
-                    case(
-                        ((Invoice.fiscal_model == "NFE") & (Invoice.operation_type == "INBOUND"), Invoice.total_amount),
-                        else_=Decimal("0.00"),
-                    )
-                ),
-                Decimal("0.00"),
-            ).label("nfe_in_amount"),
-            func.coalesce(func.sum(case((Invoice.fiscal_model == "NFSE", 1), else_=0)), 0).label("nfse_count"),
-            func.coalesce(
-                func.sum(case((Invoice.fiscal_model == "NFSE", Invoice.total_amount), else_=Decimal("0.00"))),
-                Decimal("0.00"),
-            ).label("nfse_amount"),
         ).where(*filters)
 
         row = (await self.session.execute(stmt)).mappings().one()
         return {
             "total_count": int(row["total_count"]),
             "total_amount": Decimal(row["total_amount"]),
-            "inbound_count": int(row["inbound_count"]),
-            "inbound_amount": Decimal(row["inbound_amount"]),
-            "outbound_count": int(row["outbound_count"]),
-            "outbound_amount": Decimal(row["outbound_amount"]),
-            "nfe_out_count": int(row["nfe_out_count"]),
-            "nfe_out_amount": Decimal(row["nfe_out_amount"]),
-            "nfe_in_count": int(row["nfe_in_count"]),
-            "nfe_in_amount": Decimal(row["nfe_in_amount"]),
-            "nfse_count": int(row["nfse_count"]),
-            "nfse_amount": Decimal(row["nfse_amount"]),
         }
 
     async def create_invoice(self, invoice: Invoice) -> Invoice:

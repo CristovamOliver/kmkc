@@ -10,14 +10,12 @@ from app.modules.invoices.models import Invoice
 from app.modules.invoices.repository import InvoiceRepository, resolve_period_preset_bounds
 from app.modules.notifications.repository import NotificationRepository
 from app.modules.reports.generator import (
-    build_csv_bytes,
     build_pdf_report_bytes,
     build_xlsx_bytes,
     build_zip_bytes,
 )
 from app.modules.reports.models import FiscalReport
 from app.modules.reports.repository import ReportRepository
-from app.modules.reports.service import map_document_filter
 from app.shared.storage import LocalFileStorage
 
 logger = logging.getLogger("kmkc.worker.reports")
@@ -33,8 +31,6 @@ def _render_report_bytes(
     client_subtitle: str | None = None,
 ) -> bytes:
     """CPU-bound report generation (executed off the asyncio event loop via asyncio.to_thread)."""
-    if report.export_format == "CSV":
-        return build_csv_bytes(invoices)
     if report.export_format == "XLSX":
         return build_xlsx_bytes(
             report.title,
@@ -58,7 +54,6 @@ def _render_report_bytes(
         competence_month=report.competence_month,
         include_xml=report.include_xml,
         include_pdf=report.include_pdf,
-        include_csv=report.include_csv,
         include_xlsx=report.include_xlsx,
         include_summary_pdf=report.include_summary_pdf,
         period_label=period_label,
@@ -94,7 +89,6 @@ async def execute_report_job(
     storage_path: str | None = None
     try:
         filters = report.filters_applied or {}
-        doc_filter = str(filters.get("document_filter") or "ALL")
         raw_status = str(filters.get("status_filter") or "ALL")
         status_val = None if raw_status == "ALL" else raw_status
         all_periods = bool(filters.get("all_periods"))
@@ -102,10 +96,6 @@ async def execute_report_job(
         party_id_raw = filters.get("party_id")
         party_id = UUID(str(party_id_raw)) if party_id_raw else None
         party_name = filters.get("party_name")
-        explicit_op_type = filters.get("operation_type")
-        fiscal_model, op_type = map_document_filter(doc_filter)
-        if explicit_op_type in ("INBOUND", "OUTBOUND"):
-            op_type = str(explicit_op_type)
 
         created_from = None
         created_to_excl = None
@@ -114,27 +104,22 @@ async def execute_report_job(
             created_from, created_to_excl, period_label = resolve_period_preset_bounds(
                 str(period_preset)
             )
-        elif all_periods:
+        elif all_periods or report.competence_month is None:
             period_label = "Todo o período"
 
         grouped_party_ids: list[UUID] | None = None
         if party_id is not None:
-            _, grouped_party_ids = await invoice_repo.get_grouped_client_parties_for_unit(
-                unit_id=report.unit_id,
+            _, grouped_party_ids = await invoice_repo.get_grouped_client_parties(
                 party_id=party_id,
             )
             if not grouped_party_ids:
                 grouped_party_ids = [party_id]
 
         invoices = await invoice_repo.list_for_export(
-            unit_id=report.unit_id,
             competence_month=None if (all_periods or period_preset) else report.competence_month,
-            fiscal_model=fiscal_model,
-            operation_type=op_type,
             status=status_val,
             party_id=party_id,
             party_ids=grouped_party_ids,
-            exclude_cancelled=party_id is not None,
             created_from=created_from,
             created_to_excl=created_to_excl,
         )
@@ -143,7 +128,6 @@ async def execute_report_job(
         if party_name:
             client_subtitle = f"Cliente: {party_name}"
 
-        # Offload CPU-heavy Excel/PDF/ZIP rendering to a thread pool
         raw_bytes = await asyncio.to_thread(
             _render_report_bytes,
             report,
@@ -153,7 +137,8 @@ async def execute_report_job(
             client_subtitle,
         )
 
-        subfolder = f"reports/{report.competence_month.strftime('%Y-%m')}"
+        folder_month = (report.competence_month or datetime.now(UTC).date()).strftime("%Y-%m")
+        subfolder = f"reports/{folder_month}"
         storage_path, _, size_bytes = await asyncio.to_thread(
             file_storage.save_bytes,
             subfolder,

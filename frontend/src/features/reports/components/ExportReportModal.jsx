@@ -69,14 +69,11 @@ export function ExportReportModal({
     await run(async () => {
       const queuedReport = await enqueueReportJob({
         title,
-        template_type: "CUSTOM_EXPORT",
         competence_month: isPeriodPreset(period) ? null : period || null,
         period_preset: isPeriodPreset(period) ? period : null,
         status_filter: statusFilter || "ALL",
-        document_filter: "ALL",
         include_xml: includeXml,
         include_pdf: includePdf,
-        include_csv: false,
         include_xlsx: includeXlsx,
         include_summary_pdf: includeSummaryPdf,
       });

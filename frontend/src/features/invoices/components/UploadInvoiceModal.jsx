@@ -16,6 +16,7 @@ import {
   formatFileSize,
   formatPercentageBR,
   formatPercentageInput,
+  normalizeAmount,
   parsePercentageInput,
 } from "../../../utils/formatters";
 
@@ -26,7 +27,6 @@ function createDefaultFields(
   receivablePercentage = formatPercentageInput(DEFAULT_RECEIVABLE_PERCENTAGE)
 ) {
   return {
-    operationType: "INBOUND",
     fiscalModel: "NFE",
     invoiceNumber: "",
     series: "1",
@@ -42,21 +42,12 @@ function createDefaultFields(
   };
 }
 
-function normalizeAmount(value) {
-  const raw = String(value ?? "").trim();
-  if (!raw) return "";
-  if (raw.includes(",") && raw.includes(".")) {
-    return raw.replace(/\./g, "").replace(",", ".");
-  }
-  return raw.replace(",", ".");
-}
-
 function isItemComplete(fields) {
   if (!fields.invoiceNumber.trim()) return false;
   const normalized = normalizeAmount(fields.totalAmount);
   if (!normalized || Number.isNaN(Number(normalized)) || Number(normalized) < 0) return false;
   if (parsePercentageInput(fields.receivablePercentage) === null) return false;
-  if (fields.operationType !== "OUTBOUND" && !fields.issuerDocument.replace(/\D/g, "")) {
+  if (!fields.issuerDocument.replace(/\D/g, "")) {
     return false;
   }
   return true;
@@ -90,19 +81,6 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
   return (
     <div className="flex flex-col gap-gutter-md">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
-        <label className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-md text-light-on-surface">Tipo de operação</span>
-          <select
-            value={fields.operationType}
-            disabled={disabled}
-            onChange={(e) => onChange({ operationType: e.target.value })}
-            className="w-full h-[42px] rounded bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2 text-body-md disabled:opacity-60"
-          >
-            <option value="INBOUND">Entrada (Compra / Serviço)</option>
-            <option value="OUTBOUND">Saída (Faturamento)</option>
-          </select>
-        </label>
-
         <label className="flex flex-col gap-gutter-xs">
           <span className="font-label text-label-md text-light-on-surface">Modelo fiscal</span>
           <select
@@ -172,7 +150,7 @@ function InvoiceFieldsForm({ fields, onChange, disabled = false, required = fals
           <span className="font-label text-label-md text-light-on-surface">CNPJ/CPF Emitente</span>
           <input
             type="text"
-            required={required && fields.operationType !== "OUTBOUND"}
+            required={required}
             disabled={disabled}
             value={fields.issuerDocument}
             onChange={(e) => onChange({ issuerDocument: e.target.value })}
@@ -275,7 +253,6 @@ function ItemStatusPill({ status }) {
       "bg-light-surface-container text-light-on-surface-variant border-light-outline-variant/40",
     ready: "bg-success-container text-on-success-container border-success/20",
     needs_review: "bg-warning-container text-on-warning-container border-warning/25",
-    submitting: "bg-light-primary-container/15 text-light-primary border-light-primary/25",
     success: "bg-success-container text-on-success-container border-success/30",
     error: "bg-light-error-container text-light-on-error-container border-light-error/25",
   };
@@ -283,7 +260,6 @@ function ItemStatusPill({ status }) {
     parsing: "Analisando...",
     ready: "Pronto",
     needs_review: "Revisar dados",
-    submitting: "Enviando...",
     success: "Registrada",
     error: "Erro",
   };
@@ -300,7 +276,6 @@ function ItemStatusPill({ status }) {
 
 export function UploadInvoiceModal({
   open,
-  initialFile = null,
   initialFiles = null,
   onClose,
   onSuccess,
@@ -315,7 +290,6 @@ export function UploadInvoiceModal({
   const [batchSummary, setBatchSummary] = useState("");
   const [isDragging, setIsDragging] = useState(false);
 
-  const fileInputRef = useRef(null);
   const sessionIdRef = useRef(0);
   const itemSeqRef = useRef(0);
   const itemsRef = useRef([]);
@@ -366,7 +340,6 @@ export function UploadInvoiceModal({
               const nextFields = {
                 ...it.fields,
                 fiscalModel: preview.fiscal_model || it.fields.fiscalModel,
-                operationType: preview.operation_type || it.fields.operationType,
                 invoiceNumber: preview.invoice_number || it.fields.invoiceNumber,
                 series: preview.series || it.fields.series,
                 issuerDocument: preview.issuer_document || it.fields.issuerDocument,
@@ -523,15 +496,11 @@ export function UploadInvoiceModal({
       return;
     }
     const seedFiles =
-      Array.isArray(initialFiles) && initialFiles.length > 0
-        ? initialFiles
-        : initialFile
-          ? [initialFile]
-          : [];
+      Array.isArray(initialFiles) && initialFiles.length > 0 ? initialFiles : [];
     if (seedFiles.length > 0) {
       handleAddFiles(seedFiles);
     }
-  }, [open, initialFile, initialFiles, handleAddFiles, resetModalState]);
+  }, [open, initialFiles, handleAddFiles, resetModalState]);
 
   const handleRemoveItem = (id) => {
     setWarning("");
@@ -628,7 +597,6 @@ export function UploadInvoiceModal({
         const f = singleItem.fields;
         const formData = new FormData();
         formData.append("file", singleItem.file);
-        formData.append("operation_type", f.operationType);
         formData.append("fiscal_model", f.fiscalModel);
         formData.append("invoice_number", f.invoiceNumber.trim());
         formData.append("series", f.series.trim() || "1");
@@ -690,7 +658,6 @@ export function UploadInvoiceModal({
         const digitsDoc = f.issuerDocument.replace(/\D/g, "");
         const digitsRecDoc = f.recipientDocument.replace(/\D/g, "");
         return {
-          operation_type: f.operationType,
           fiscal_model: f.fiscalModel,
           invoice_number: f.invoiceNumber.trim() || null,
           series: f.series.trim() || "1",
@@ -831,7 +798,7 @@ export function UploadInvoiceModal({
           </span>
           <span className="font-label text-label-lg text-light-on-surface">
             {items.length === 0
-              ? "Selecione ou arraste até 10 arquivos PDF / XML"
+              ? `Selecione ou arraste até ${MAX_UPLOAD_FILES} arquivos PDF / XML`
               : items.length < MAX_UPLOAD_FILES
                 ? `${items.length} de ${MAX_UPLOAD_FILES} arquivos selecionados — clique ou arraste para adicionar mais`
                 : `Limite de ${MAX_UPLOAD_FILES} arquivos atingido`}
@@ -842,7 +809,6 @@ export function UploadInvoiceModal({
               : `Máximo de ${MAX_UPLOAD_FILES} arquivos por envio e ${MAX_UPLOAD_SIZE_MB} MB por documento.`}
           </span>
           <input
-            ref={fileInputRef}
             type="file"
             multiple
             accept=".pdf,.xml,application/pdf,application/xml,text/xml"

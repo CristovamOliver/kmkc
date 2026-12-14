@@ -1,3 +1,12 @@
+export function normalizeAmount(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  if (raw.includes(",") && raw.includes(".")) {
+    return raw.replace(/\./g, "").replace(",", ".");
+  }
+  return raw.replace(",", ".");
+}
+
 export function formatCurrencyBRL(value) {
   const num = Number(value || 0);
   return new Intl.NumberFormat("pt-BR", {
@@ -88,7 +97,7 @@ export function getInitials(fullName) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function formatCompetenceLabel(monthDateStr) {
+function formatCompetenceLabel(monthDateStr) {
   if (!monthDateStr) return "—";
   const [year, month] = monthDateStr.split("-");
   const months = [
@@ -122,6 +131,15 @@ export function stripAccents(value) {
   return String(value ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
+}
+
+export function sanitizeFilenameSlug(value, fallback = "relatorio") {
+  return (
+    stripAccents(value)
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 80) || fallback
+  );
 }
 
 export function formatPeriodLabel(value) {

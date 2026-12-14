@@ -67,10 +67,7 @@ export function PdfPreviewModal({ invoice, onClose }) {
   const title = invoice
     ? `Visualizar PDF — ${modelLabel} ${invoice.invoice_number}`
     : "Visualizar PDF";
-  const partyName =
-    invoice?.operation_type === "INBOUND"
-      ? invoice?.issuer?.legal_name
-      : invoice?.recipient?.legal_name || invoice?.issuer?.legal_name;
+  const partyName = invoice?.recipient?.legal_name || invoice?.issuer?.legal_name;
 
   return (
     <Modal

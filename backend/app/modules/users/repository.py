@@ -6,8 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.users.models import (
-    CompanyUnit,
-    Department,
     Permission,
     Role,
     RolePermission,
@@ -17,7 +15,7 @@ from app.modules.users.models import (
 
 
 class UserRepository:
-    """Data access layer for users, roles, departments, units, and permissions."""
+    """Data access layer for users, roles, and permissions."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -31,16 +29,12 @@ class UserRepository:
                 selectinload(User.role)
                 .selectinload(Role.role_permissions)
                 .selectinload(RolePermission.permission),
-                selectinload(User.department),
-                selectinload(User.unit),
                 selectinload(User.permission_overrides).selectinload(UserPermission.permission),
             )
         )
 
-    async def get_by_id(self, user_id: UUID, unit_id: UUID | None = None) -> User | None:
+    async def get_by_id(self, user_id: UUID) -> User | None:
         stmt = self._base_user_query().where(User.id == user_id)
-        if unit_id is not None:
-            stmt = stmt.where(User.unit_id == unit_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
     async def get_by_username(self, username: str) -> User | None:
@@ -49,7 +43,6 @@ class UserRepository:
 
     async def list_paginated(
         self,
-        unit_id: UUID | None = None,
         page: int = 1,
         page_size: int = 20,
         search: str | None = None,
@@ -60,8 +53,6 @@ class UserRepository:
             User.deleted_at.is_(None),
             User.role_id.notin_(select(Role.id).where(Role.code == "super_admin")),
         ]
-        if unit_id is not None:
-            filters.append(User.unit_id == unit_id)
         if search:
             term = f"%{search.strip()}%"
             filters.append(User.full_name.ilike(term) | User.username.ilike(term))
@@ -84,14 +75,12 @@ class UserRepository:
         items = list((await self.session.execute(items_stmt)).scalars().all())
         return items, total
 
-    async def get_summary(self, unit_id: UUID | None = None) -> tuple[int, int, int]:
+    async def get_summary(self) -> tuple[int, int, int]:
         base_filters = [
             User.deleted_at.is_(None),
             User.is_active.is_(True),
             User.role_id.notin_(select(Role.id).where(Role.code == "super_admin")),
         ]
-        if unit_id is not None:
-            base_filters.append(User.unit_id == unit_id)
 
         active_users = (
             await self.session.execute(select(func.count(User.id)).where(*base_filters))
@@ -120,17 +109,6 @@ class UserRepository:
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    async def get_department_by_id(self, department_id: UUID) -> Department | None:
-        return (
-            await self.session.execute(select(Department).where(Department.id == department_id))
-        ).scalar_one_or_none()
-
-    async def get_headquarters_unit(self) -> CompanyUnit | None:
-        stmt = select(CompanyUnit).where(
-            CompanyUnit.is_headquarters.is_(True), CompanyUnit.is_active.is_(True)
-        )
-        return (await self.session.execute(stmt)).scalar_one_or_none()
-
     async def list_roles(self) -> list[Role]:
         stmt = (
             select(Role)
@@ -140,23 +118,12 @@ class UserRepository:
         )
         return list((await self.session.execute(stmt)).scalars().all())
 
-    async def list_departments(self) -> list[Department]:
-        stmt = select(Department).where(Department.is_active.is_(True)).order_by(Department.name.asc())
-        return list((await self.session.execute(stmt)).scalars().all())
-
     async def list_permissions(self) -> list[Permission]:
         stmt = (
             select(Permission)
             .where(Permission.code != "system:monitor")
             .order_by(Permission.code.asc())
         )
-        return list((await self.session.execute(stmt)).scalars().all())
-
-    async def list_units(self, unit_id: UUID | None = None) -> list[CompanyUnit]:
-        stmt = select(CompanyUnit).where(CompanyUnit.is_active.is_(True))
-        if unit_id is not None:
-            stmt = stmt.where(CompanyUnit.id == unit_id)
-        stmt = stmt.order_by(CompanyUnit.trade_name.asc())
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def get_permissions_by_codes(self, codes: list[str]) -> dict[str, Permission]:

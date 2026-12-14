@@ -25,7 +25,7 @@ function ReceivableCell({ invoice, canEdit, onUpdatePercentage }) {
   const parsedDraft = parsePercentageInput(draft);
   const effectivePct = parsedDraft !== null ? parsedDraft : savedPct;
   const receivableAmount = calculateReceivableAmount(invoice.total_amount, effectivePct);
-  const editable = canEdit && invoice.status !== "CANCELLED" && Boolean(onUpdatePercentage);
+  const editable = canEdit && Boolean(onUpdatePercentage);
 
   const commitChange = async () => {
     const parsed = parsePercentageInput(draft);
@@ -97,7 +97,6 @@ export function InvoicesTable({
   onEdit,
   onViewPdf,
   onUpdateReceivablePercentage,
-  footer = null,
 }) {
   const { hasPermission } = useAuth();
   const canEditReceivable = hasPermission("invoices:upload");
@@ -297,7 +296,6 @@ export function InvoicesTable({
           )}
         </tbody>
       </table>
-      {footer}
     </div>
   );
 }

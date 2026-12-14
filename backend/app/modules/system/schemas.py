@@ -51,11 +51,8 @@ class InvoiceStatsOut(BaseModel):
 
     total_invoices: int
     active_invoices: int
-    cancelled_invoices: int
     paid_invoices: int
     pending_invoices: int
-    inbound_invoices: int
-    outbound_invoices: int
     total_amount: Decimal
     avg_per_day_overall: float
     avg_per_day_last_30d: float

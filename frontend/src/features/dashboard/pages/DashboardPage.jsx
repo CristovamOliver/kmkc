@@ -3,7 +3,11 @@ import { Link } from "react-router-dom";
 import { AppShell } from "../../../components/layout/AppShell";
 import { GlassCard } from "../../../components/ui/GlassCard";
 import { useDebounce } from "../../../hooks/useDebounce";
-import { invoicesService } from "../../../services/invoicesService";
+import {
+  MAX_UPLOAD_FILES,
+  MAX_UPLOAD_SIZE_MB,
+  invoicesService,
+} from "../../../services/invoicesService";
 import { extractErrorMessage } from "../../../services/apiClient";
 import { useAuth } from "../../../store/AuthContext";
 import { formatDateBR } from "../../../utils/formatters";
@@ -145,12 +149,10 @@ export function DashboardPage() {
   };
 
   const kpis = dashboard?.kpis || {
-    inbound_count: 0,
-    outbound_count: 0,
+    total_count: 0,
     pending_count: 0,
     paid_count: 0,
-    cancelled_count: 0,
-    inbound_week_delta: 0,
+    week_delta: 0,
   };
 
   const firstName = user?.full_name?.split(" ")[0] || "Usuário";
@@ -167,7 +169,7 @@ export function DashboardPage() {
             Olá, {firstName}
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant">
-            Resumo operacional de notas fiscais desta semana ({user?.unit?.trade_name || "Matriz"}).
+            Resumo operacional de notas fiscais desta semana.
           </p>
         </div>
         {dashboard ? (
@@ -202,23 +204,23 @@ export function DashboardPage() {
         <GlassCard className="h-full p-gutter-lg flex flex-col justify-between gap-gutter-sm">
           <header className="flex items-center justify-between gap-gutter-sm">
             <span className="font-title text-title-md text-light-on-surface-variant">
-              Notas de Entrada
+              Total de Notas
             </span>
             <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-success-container text-on-success-container">
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                arrow_downward
+                description
               </span>
             </span>
           </header>
           <div className="flex flex-col gap-gutter-xs">
             <p className="font-headline text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
-              {loading ? "—" : kpis.inbound_count}
+              {loading ? "—" : kpis.total_count}
             </p>
             <p className="font-body text-body-sm text-success flex items-center gap-gutter-xs tabular-nums">
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 trending_up
               </span>
-              <span>+{kpis.inbound_week_delta} recebidas esta semana</span>
+              <span>+{kpis.week_delta} registradas esta semana</span>
             </p>
           </div>
         </GlassCard>
@@ -238,8 +240,8 @@ export function DashboardPage() {
             <p className="font-headline text-display-lg-mobile sm:text-display-lg text-light-on-surface tabular-nums">
               {loading ? "—" : kpis.paid_count}
             </p>
-            <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-              {kpis.outbound_count} notas de saída registradas
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              Notas com pagamento confirmado
             </p>
           </div>
         </GlassCard>
@@ -290,7 +292,7 @@ export function DashboardPage() {
               Enviar Notas Fiscais
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              Arraste até 10 arquivos PDF DANFE ou XML para registrar no sistema.
+              Arraste até {MAX_UPLOAD_FILES} arquivos PDF DANFE ou XML para registrar no sistema.
             </p>
             <input
               ref={fileInputRef}
@@ -325,13 +327,13 @@ export function DashboardPage() {
               <span className="material-symbols-outlined text-[16px] text-success" aria-hidden="true">
                 check_circle
               </span>
-              <span>PDF DANFE e XML até 60 MB por documento</span>
+              <span>PDF DANFE e XML até {MAX_UPLOAD_SIZE_MB} MB por documento</span>
             </div>
             <div className="flex items-center gap-gutter-xs font-body text-body-sm">
               <span className="material-symbols-outlined text-[16px] text-success" aria-hidden="true">
                 verified
               </span>
-              <span>Até 10 arquivos por vez com leitura automática</span>
+              <span>Até {MAX_UPLOAD_FILES} arquivos por vez com leitura automática</span>
             </div>
           </footer>
         </GlassCard>

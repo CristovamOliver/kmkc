@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.dependencies import get_current_user, require_permission
-from app.core.exceptions import AppException, ForbiddenException, ValidationAppException
+from app.core.exceptions import AppException, ValidationAppException
 from app.modules.invoices.schemas import (
     BatchInvoiceItemMetadataIn,
     BatchInvoiceItemResultOut,
@@ -26,7 +26,6 @@ from app.modules.invoices.schemas import (
 )
 from app.modules.invoices.service import InvoiceService, UploadActorSnapshot, format_max_upload_mb
 from app.modules.users.models import User
-from app.modules.users.service import resolve_effective_permissions
 from app.shared.schemas import MessageResponse, PaginatedResponse
 
 router = APIRouter(prefix="/invoices", tags=["Notas Fiscais"])
@@ -52,11 +51,11 @@ async def _read_upload_bounded(file: UploadFile) -> bytes:
 
 @router.get("/dashboard", response_model=DashboardOut)
 async def get_dashboard(
-    current_user: User = Depends(get_current_user),
+    _: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> DashboardOut:
     """Return KPI indicators, weekly volume series, and recent invoices."""
-    return await InvoiceService(session).get_dashboard(unit_id=current_user.unit_id)
+    return await InvoiceService(session).get_dashboard()
 
 
 @router.post("/parse-preview", response_model=InvoiceParsePreviewOut)
@@ -78,23 +77,20 @@ async def preview_invoice_file(
 async def list_invoices(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
-    operation_type: str | None = Query(default=None, pattern="^(INBOUND|OUTBOUND)$"),
-    status_filter: str | None = Query(default=None, alias="status", pattern="^(PAID|PENDING|CANCELLED)$"),
+    status_filter: str | None = Query(default=None, alias="status", pattern="^(PAID|PENDING)$"),
     fiscal_model: str | None = Query(default=None, pattern="^(NFE|NFSE)$"),
     competence_month: date | None = Query(default=None),
     invoice_number: str | None = Query(default=None),
     search: str | None = Query(default=None),
     sort_by: str = Query(default="created_at", pattern="^(issue_date|total_amount|created_at|invoice_number)$"),
     sort_dir: str = Query(default="desc", pattern="^(asc|desc)$"),
-    current_user: User = Depends(get_current_user),
+    _: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> PaginatedResponse[InvoiceOut]:
     """List paginated invoices with filters and sorting."""
     return await InvoiceService(session).list_invoices(
-        unit_id=current_user.unit_id,
         page=page,
         page_size=page_size,
-        operation_type=operation_type,
         status=status_filter,
         fiscal_model=fiscal_model,
         competence_month=competence_month,
@@ -108,7 +104,6 @@ async def list_invoices(
 @router.post("", response_model=InvoiceDetailOut, status_code=status.HTTP_201_CREATED)
 async def upload_and_create_invoice(
     file: UploadFile = File(...),
-    operation_type: str | None = Form(default=None),
     fiscal_model: str | None = Form(default=None),
     invoice_number: str | None = Form(default=None),
     series: str | None = Form(default=None),
@@ -122,7 +117,6 @@ async def upload_and_create_invoice(
     total_amount: Decimal | None = Form(default=None),
     receivable_percentage: Decimal | None = Form(default=None),
     initial_status: str = Form(default="PENDING"),
-    notes: str | None = Form(default=None),
     current_user: User = Depends(require_permission("invoices:upload")),
     session: AsyncSession = Depends(get_db_session),
 ) -> InvoiceDetailOut:
@@ -133,7 +127,6 @@ async def upload_and_create_invoice(
         filename=file.filename or "nota.pdf",
         content_type=file.content_type,
         content=content,
-        operation_type=operation_type,
         fiscal_model=fiscal_model,
         invoice_number=invoice_number,
         series=series,
@@ -147,7 +140,6 @@ async def upload_and_create_invoice(
         total_amount=total_amount,
         receivable_percentage=receivable_percentage,
         initial_status=initial_status,
-        notes=notes,
     )
 
 
@@ -252,27 +244,24 @@ async def attach_complementary_file(
 @router.get("/{invoice_id}", response_model=InvoiceDetailOut)
 async def get_invoice_detail(
     invoice_id: UUID,
-    current_user: User = Depends(get_current_user),
+    _: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> InvoiceDetailOut:
     """Get full details and status audit history for an invoice."""
-    return await InvoiceService(session).get_invoice_detail(
-        invoice_id=invoice_id, unit_id=current_user.unit_id
-    )
+    return await InvoiceService(session).get_invoice_detail(invoice_id=invoice_id)
 
 
 @router.patch("/{invoice_id}", response_model=InvoiceDetailOut)
 async def update_invoice(
     invoice_id: UUID,
     payload: InvoiceUpdateIn,
-    current_user: User = Depends(require_permission("invoices:upload")),
+    _: User = Depends(require_permission("invoices:upload")),
     session: AsyncSession = Depends(get_db_session),
 ) -> InvoiceDetailOut:
     """Update editable fiscal metadata on an active invoice."""
     return await InvoiceService(session).update_invoice(
         invoice_id=invoice_id,
         payload=payload,
-        actor=current_user,
     )
 
 
@@ -280,15 +269,10 @@ async def update_invoice(
 async def update_invoice_status(
     invoice_id: UUID,
     payload: InvoiceStatusUpdateIn,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("invoices:update_status")),
     session: AsyncSession = Depends(get_db_session),
 ) -> InvoiceDetailOut:
-    """Transition invoice status between PAID, PENDING, and CANCELLED with RBAC checks."""
-    effective_perms = set(resolve_effective_permissions(current_user))
-    required = "invoices:cancel" if payload.status == "CANCELLED" else "invoices:update_status"
-    if required not in effective_perms:
-        raise ForbiddenException()
-
+    """Transition invoice status between PAID and PENDING."""
     return await InvoiceService(session).update_status(
         invoice_id=invoice_id,
         new_status=payload.status,
@@ -300,23 +284,23 @@ async def update_invoice_status(
 @router.delete("/{invoice_id}", response_model=MessageResponse)
 async def delete_invoice(
     invoice_id: UUID,
-    current_user: User = Depends(require_permission("invoices:cancel")),
+    current_user: User = Depends(require_permission("invoices:delete")),
     session: AsyncSession = Depends(get_db_session),
 ) -> MessageResponse:
     """Logically archive an invoice while retaining audit trail."""
     await InvoiceService(session).soft_delete_invoice(invoice_id=invoice_id, actor=current_user)
-    return MessageResponse(message="Nota fiscal arquivada com sucesso.")
+    return MessageResponse(message="Nota fiscal excluída com sucesso.")
 
 
 @router.get("/{invoice_id}/files/PDF/view")
 async def view_invoice_pdf(
     invoice_id: UUID,
-    current_user: User = Depends(get_current_user),
+    _: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> FileResponse:
-    """Stream the stored PDF DANFE inline for browser viewing (unit-scoped)."""
+    """Stream the stored PDF DANFE inline for browser viewing."""
     path, original_name, mime_type = await InvoiceService(session).get_download_file(
-        invoice_id=invoice_id, file_type="PDF", unit_id=current_user.unit_id
+        invoice_id=invoice_id, file_type="PDF"
     )
     return FileResponse(
         path=path,
@@ -330,11 +314,11 @@ async def view_invoice_pdf(
 async def download_invoice_file(
     invoice_id: UUID,
     file_type: Literal["PDF", "XML", "pdf", "xml"],
-    current_user: User = Depends(require_permission("invoices:export")),
+    _: User = Depends(require_permission("invoices:export")),
     session: AsyncSession = Depends(get_db_session),
 ) -> FileResponse:
     """Download the stored PDF DANFE or XML file for an invoice."""
     path, original_name, mime_type = await InvoiceService(session).get_download_file(
-        invoice_id=invoice_id, file_type=file_type, unit_id=current_user.unit_id
+        invoice_id=invoice_id, file_type=file_type
     )
     return FileResponse(path=path, filename=original_name, media_type=mime_type)

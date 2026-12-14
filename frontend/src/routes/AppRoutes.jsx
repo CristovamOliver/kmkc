@@ -109,7 +109,6 @@ export function AppRoutes() {
           }
         />
         <Route path="/notas-fiscais" element={<Navigate to="/clientes" replace />} />
-        <Route path="/clientes-teste" element={<Navigate to="/clientes" replace />} />
         <Route
           path="/relatorios"
           element={

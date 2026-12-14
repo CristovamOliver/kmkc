@@ -38,3 +38,4 @@ class ChangePasswordRequest(BaseModel):
 
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
+    current_refresh_token: str | None = Field(default=None, min_length=16)
